@@ -590,11 +590,8 @@ local defaultFlags = {
 	-- Farm
 	["dl boss"] = false,
 	["dl chi"] = false,
-	["dl claim"] = true,
 	["dl m1"] = false,
-	["dl notify"] = false,
 	["dl rush"] = false,
-	["dl start"] = false,
 	["dl tree"] = false,
 	["farm aura"] = false,
 	["farm boss"] = false,
@@ -779,12 +776,14 @@ local Tabs = {
 local pages = {
 	Aim = Tabs.Combat:Page("Aim", { Compact = true }),
 	Defense = Tabs.Combat:Page("Defense", { Compact = true }),
+	-- Server tab: Servers (browser, options, job id) and Teleports (places, NPCs, spots)
+	Servers = Tabs.Server:Page("Servers", { Compact = true }),
 }
--- Player tab: Player (game features), Movement, Mechanics, Teleports and Colors
+-- Player tab: Player (game features), Movement, Mechanics and Colors (Teleports is on the Server tab)
 local playerPage = Tabs.Player:Page("Player")
 local movementPage = Tabs.Player:Page("Movement", { Compact = true })
 local mechPage = Tabs.Player:Page("Mechanics", { Compact = true })
-local teleportsPage = Tabs.Player:Page("Teleports")
+local teleportsPage = Tabs.Server:Page("Teleports")
 local colorsPage = Tabs.Player:Page("Colors")
 
 if placeType == "tournament" then
@@ -1482,7 +1481,10 @@ end
 ----- Combat -----
 do
 local Combat = pages.Aim
-local Aim = Combat:Card({ Title = "Silent Aim", Icon = "target", Desc = "Bends ur shots without movin da camera" })
+-- one Silent Aim card with two tabs: Main (on / off, hit chance, part, priority, spread, hooks) and Checks (who and how far)
+local AimCard = Combat:Card({ Title = "Silent Aim", Icon = "target", Desc = "Bends ur shots without movin da camera" })
+local aimTabs = AimCard:Tabs({ "Main", "Checks" })
+local Aim = aimTabs.Main
 if not CanHook then
     Combat:Warning("Your executor doesn't support hookmetamethod; Silent Aim won't work.", { Title = "No hook", Level = "danger" })
 end
@@ -1518,7 +1520,7 @@ local tpMarkToggle = Aim:Toggle({ Title = "TP Mark", Desc = "Left click throws d
     Callback = set("SA_TPMark") })
 if type(fireclickdetector) ~= "function" then tpMarkToggle:Lock("Executor doesn't support fireclickdetector") end
 
-local Checks = Combat:Card({ Title = "Checks", Icon = "shield-check", Side = "Left" })
+local Checks = aimTabs.Checks
 Checks:Toggle({ Title = "Visibility check", Desc = "Skips ppl behind walls", Flag = "sa_vischeck", Default = false, Callback = set("SA_VisCheck") })
 Checks:Toggle({ Title = "Team check", Desc = "Skips ppl da game won't let u hit", Flag = "sa_teamcheck", Default = true, Callback = set("SA_TeamCheck"),
     Tooltip = "Squad, Dead, Duel, Rogue, Friendly Fire, Party war, Owner & Zombify" })
@@ -2080,14 +2082,18 @@ end
 
 ----- Server -----
 -- Layout C: server browser on the left (fill bar + ping + one-click Join), Options and Job ID on the right.
-local Server = Tabs.Server
+local Server = pages.Servers
 local SrvCard = Server:Card({ Title = "Servers", Icon = "server", Desc = "Pick by players nd ping" })
 
 local servers = SrvCard:ServerList({
     Fetch = fetchServers,
     Current = function()
-        local ok, ping = pcall(function() return LocalPlayer:GetNetworkPing() * 2000 end)
-        return { id = game.JobId, playing = #Players:GetPlayers(), maxPlayers = Players.MaxPlayers, ping = ok and math.floor(ping) or 0 }
+        -- the ping Roblox shows (Shift+F3 "Data Ping"), as on the Dashboard; GetNetworkPing doubled if it can't be read
+        local ok, ping = pcall(function() return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue() end)
+        if not (ok and type(ping) == "number" and ping > 0) then
+            ok, ping = pcall(function() return LocalPlayer:GetNetworkPing() * 2000 end)
+        end
+        return { id = game.JobId, playing = #Players:GetPlayers(), maxPlayers = Players.MaxPlayers, ping = ok and math.floor(ping + 0.5) or 0 }
     end,
     OnJoin = function(server, current)
         if current then rejoin() return end
@@ -2956,28 +2962,6 @@ do
 		if v ~= farm.DailyBoss then if v then platformOn() else platformOff() end end   -- platform, as in boss farm
 		farm.DailyBoss = v
 	end })
-	-- Schedule: starts the dailies on a new day, claims each one when it is done (and stops its toggle), tells you when
-	-- all are done. A new day is noticed when a daily's progress goes back down (the game's daily reset).
-	local scheduleCard = DailyPage:Card({ Title = "Schedule", Icon = "clock", Side = "Left" })
-	local schedule = { Start = false, Claim = true, Notify = false }
-	scheduleCard:Toggle({ Title = "Start at reset", Desc = "Starts da dailies right after reset", Flag = "dl_start", Default = false, Callback = function(v) schedule.Start = v end })
-	scheduleCard:Toggle({ Title = "Claim when done", Desc = "Claims a done daily nd turns it off", Flag = "dl_claim", Default = true, Callback = function(v) schedule.Claim = v end })
-	scheduleCard:Toggle({ Title = "Notify when all done", Desc = "A toast when they're all done", Flag = "dl_notify", Default = false, Callback = function(v) schedule.Notify = v end })
-	-- Next reset: a countdown to 00:00 UTC (Roblox's day) until the game's own reset has been seen once; from then on
-	-- to that time of day (kept in a file, so it is known on the next run too)
-	local nextReset = scheduleCard:Info({ Title = "Next reset", Value = "-" })
-	local resetFile = "QustahShindoReset.txt"
-	local resetAt                                                -- seconds after 00:00 UTC, nil = not seen yet
-	pcall(function()
-		if isfile and readfile and isfile(resetFile) then resetAt = tonumber(readfile(resetFile)) end
-	end)
-	loop("Daily countdown", 1, whenVisible(nextReset.Row or scheduleCard.frame, function()
-		local target = resetAt or 0
-		local left = (target - os.time() % 86400) % 86400
-		if left == 0 then left = 86400 end
-		nextReset:Set(string.format("%02d:%02d:%02d", math.floor(left / 3600), math.floor(left % 3600 / 60), left % 60)
-			.. (resetAt and " · seen" or " · UTC"))
-	end))
 	-- daily quest type -> Auto daily toggle
 	local dailyFlags = { punch = "dl_m1", rush = "dl_rush", chakra = "dl_chi", treejump = "dl_tree", fightboss = "dl_boss" }
 	local dailyState = { dl_m1 = "PunchD", dl_rush = "Rush", dl_chi = "Chi", dl_tree = "TreeD", dl_boss = "DailyBoss" }   -- flag -> farm field
@@ -2986,7 +2970,7 @@ do
 	local trackerHead = trackerCard:HeaderText({ Text = "" })
 	local dailyLabels = { punch = "M1", rush = "Rush", chakra = "Chi charge", treejump = "Tree jumps", fightboss = "Boss quest" }
 	local dailyBars = {}
-	local lastAmount, allDoneSaid = {}, false
+	local lastAmount = {}
 	local dailyDone, dailyTotal = 0, 0                          -- every daily on the list (Auto daily status)
 	local claimAt = setmetatable({}, { __mode = "k" })
 	loop("Daily schedule", 2, function()
@@ -3023,7 +3007,8 @@ do
 				group.total += 1
 				if a ~= nil and mx and mx > 0 and a >= mx then
 					group.done += 1
-					if schedule.Claim and claimed and claimed:IsA("BoolValue") and not claimed.Value
+					-- a finished daily is claimed (and its toggle turned off below)
+					if claimed and claimed:IsA("BoolValue") and not claimed.Value
 						and now >= (claimAt[q] or 0) then
 						claimAt[q] = now + 6
 						fire("claim", q)
@@ -3033,35 +3018,13 @@ do
 				lastAmount[i] = nil
 			end
 		end
-		if reset then
-			allDoneSaid = false
-			table.clear(claimAt)
-			-- remember when the game reset (to the minute; the check runs every 2 s)
-			resetAt = math.floor(os.time() % 86400 / 60) * 60
-			pcall(function() if writefile then writefile(resetFile, tostring(resetAt)) end end)
-			if schedule.Start then
-				for flag, group in pairs(groups) do
-					if group.done < group.total then Window:SetFlag(flag, true) end
-				end
-				notify("Daily", "Game reset detected: dailies started", "clock")
-			end
-		end
-		local tracked, done = 0, 0
+		if reset then table.clear(claimAt) end                    -- (a new day: claim again)
 		dailyDone, dailyTotal = 0, 0
 		for _, group in pairs(groups) do dailyDone, dailyTotal = dailyDone + group.done, dailyTotal + group.total end
 		trackerHead:Set(dailyTotal > 0 and string.format("%d / %d done", dailyDone, dailyTotal) or "")
 		trackerHead:SetColor(dailyTotal > 0 and dailyDone >= dailyTotal and "success" or "muted")
 		for flag, group in pairs(groups) do
-			local running = farm[dailyState[flag]] == true
-			if running or group.done == group.total then
-				tracked += group.total
-				done += group.done
-			end
-			if schedule.Claim and running and group.total == group.done then Window:SetFlag(flag, false) end
-		end
-		if schedule.Notify and not allDoneSaid and tracked > 0 and done >= tracked then
-			allDoneSaid = true
-			notify("Daily", "Tracked dailies are done", "check")
+			if farm[dailyState[flag]] == true and group.total == group.done then Window:SetFlag(flag, false) end
 		end
 	end)
 
@@ -3582,7 +3545,10 @@ do
 	local Scroll = pages.FarmOptions or Aura                      -- (Farm › Quests › Farm options)
 	Scroll:Toggle({ Title = "Scroll snipe", Desc = "Grabs scrolls da moment they spawn", Flag = "sh_scroll", Default = false, Callback = function(v) shindo.Scroll = v end })
 	Scroll:Toggle({ Title = "Teleport to spawn after", Desc = "Back to spawn after a grab", Flag = "sh_scrollspawn", Default = true, Callback = function(v) shindo.ScrollSpawn = v end })
-	----- Display rank -----
+	Aura:Toggle({ Title = "Anti-AFK", Desc = "No 20 min idle kick", Flag = "p_antiafk", Default = true, Callback = function(v)
+		if hub.SetAntiAfk then hub.SetAntiAfk(v) end
+	end })
+	----- Display rank (the last row of the Player card) -----
 	-- Client side only: other players still see your real rank. "Real" puts the original value back.
 	do
 		local ranks = { "Real", "RELL", "F 0", "D 1", "D 2", "D 3", "C 1", "C 2", "C 3", "B 1", "B 2", "B 3", "A 1", "A 2", "A 3",
@@ -3612,9 +3578,6 @@ do
 		loop("Display rank", 1, applyRank)                         -- the server rewrites it on rank-up, so it is reapplied
 		hub.Cleanup[#hub.Cleanup + 1] = function() shindo.DisplayRank = "Real" applyRank() end
 	end
-	Aura:Toggle({ Title = "Anti-AFK", Desc = "No 20 min idle kick", Flag = "p_antiafk", Default = true, Callback = function(v)
-		if hub.SetAntiAfk then hub.SetAntiAfk(v) end
-	end })
 	local function toSpawn()
 		local sp = workspace:FindFirstChild("SpawnLocation")
 		if sp then return tpTo(sp.CFrame + Vector3.new(0, 3, 0)) end
@@ -4835,7 +4798,7 @@ do
 		end
 	end
 	hub.Cleanup[#hub.Cleanup + 1] = function() if skillModule then skillModule.stop() skillModule = nil end end
-	local skillCard = pages.Defense:Card({ Title = "Skill speed", Icon = "zap", Side = "Right", Desc = "How fast these skills fly" })
+	local skillCard = mechPage:Card({ Title = "Skill speed", Icon = "zap", Side = "Right", Desc = "How fast these skills fly" })
 	for _, s in ipairs(skillCfg) do
 		skillCard:Toggle({ Title = s.title, Desc = s.desc, Flag = "sk_" .. s.id:lower(), Default = false,
 			Callback = function(on) skillOn[s.id] = on reconcileSkills() end,
