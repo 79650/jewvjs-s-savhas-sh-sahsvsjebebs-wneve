@@ -3460,10 +3460,10 @@ do
 	local playerTab = playerPage                                      -- Game · NPC kill aura · Scroll snipe, with Misc / Spectate below
 	local shindo = { NoCombat = false, Unbreak = false, Aura = false, Scroll = false, ScrollSpawn = true }
 
-	-- one card with two sections: Defense (immortal, unbreakable, combat) and Utility (kill aura, scroll snipe, anti-AFK)
-	local Game = playerTab:Card({ Title = "Player", Icon = "user", Side = "Left" })
-	local PlayerCard = Game
-	Game = PlayerCard:Section({ Title = "Defense", Opened = true })
+	-- one card with two tabs in its title: Defense (immortal, unbreakable, combat) and Utility (kill aura, scroll snipe)
+	local PlayerCard = playerTab:Card({ Title = "Player", Icon = "user", Side = "Left" })
+	local playerTabs = PlayerCard:Tabs({ "Defense", "Utility" })
+	local Game = playerTabs.Defense
 	Game:Toggle({ Title = "Disable in combat", Desc = "Lets u tp / leave mid fight", Flag = "sh_nocombat", Default = false, Callback = function(v) shindo.NoCombat = v end })
 	Game:Toggle({ Title = "Immortal", Desc = "Gets up right away when knocked", Flag = "sh_immortal", Default = false,
 		Callback = function(v) shindo.Immortal = v end })
@@ -3510,7 +3510,7 @@ do
 		if shindo.NoCombat and LocalPlayer:FindFirstChild("incombat") then LocalPlayer.incombat.Value = false end
 	end)
 
-	local Aura = PlayerCard:Section({ Title = "Utility", Opened = true })
+	local Aura = playerTabs.Utility
 	Aura:Toggle({ Title = "NPC Kill Aura", Desc = "Hits every npc near u", Flag = "sh_aura", Default = false, Callback = function(v) shindo.Aura = v end })
 	-- Spam E: presses and releases E every frame (chakra charge / interact spam while farming)
 	Aura:Toggle({ Title = "Spam E", Desc = "Presses E every frame", Flag = "sh_spame", Default = false, Callback = function(v) shindo.SpamE = v end })
