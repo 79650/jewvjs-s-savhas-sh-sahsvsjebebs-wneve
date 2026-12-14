@@ -2733,7 +2733,7 @@ do
 				local maxed = (done and done.Value) or (tonumber(v.Value) or 0) >= 100
 				if today >= 5 then noteMentorDone(name) end
 				local left = today >= 5 and resetLeft(name)
-				row:Set(maxed and "Completed" or string.format("%s/100 · %d/5 today%s", tostring(v.Value), today, left and (" · ~" .. clock(left)) or ""))
+				row:Set(maxed and "Completed" or string.format("%d/5 today%s", today, left and (" · ~" .. clock(left)) or ""))
 				row:SetDot(maxed and "success" or (today > 0 and "accent" or "muted"))
 			else
 				row:Set("-")
