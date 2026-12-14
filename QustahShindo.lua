@@ -374,6 +374,11 @@ local function cardLoop(tag, card, interval, callback)
 end
 local function notify(title, content, icon, color)
 	if Window then Window:Notify({ Title = title, Content = content, Icon = icon or "bell", Color = color }) end
+	-- every notification also goes to the Dashboard's Activity feed (newest on top, with its time)
+	if hub.Activity then
+		local kind = (color == "success" or color == "warning" or color == "danger") and color or nil
+		pcall(function() hub.Activity:Add({ Title = tostring(title) .. ": " .. tostring(content), Kind = kind }) end)
+	end
 end
 local function setValue(getter, value, label)
 	local ok, err = pcall(function()
@@ -730,10 +735,16 @@ local function reportFileErrors()
 end
 reportFileErrors()
 
--- Session: account created, executor, menu size, then Rank, then the user / game / place ids (no Modules card)
-Window:DashboardTab({ Icon = false, Modules = false, Info = {
-	{ "Rank", tostring(statz() and statz():FindFirstChild("prestige") and statz().prestige:FindFirstChild("rank") and statz().prestige.rank.Value or "-") },
-} })
+-- Session: account created, executor, menu size, then Rank, then the user / game / place ids (no Modules card);
+-- Activity under Server: what the hub did lately (its notifications, with their time)
+do
+	local dashboard = Window:DashboardTab({ Icon = false, Modules = false, Info = {
+		{ "Rank", tostring(statz() and statz():FindFirstChild("prestige") and statz().prestige:FindFirstChild("rank") and statz().prestige.rank.Value or "-") },
+	} })
+	local dashboardPage = dashboard.Pages and dashboard.Pages[1] or dashboard
+	local activityCard = dashboardPage:Card({ Title = "Activity", Icon = "history", Side = "Right" })
+	hub.Activity = activityCard:Timeline({ Compact = true, Max = 50, Height = 160 })
+end
 
 -- A card's live state on the right of its title row, its title dot green while it runs (yellow while it waits), and
 -- with meta ({ Tab }) the same state on the Dashboard's Modules list. read() returns the text and "success"
