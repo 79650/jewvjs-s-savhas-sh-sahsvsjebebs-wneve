@@ -127,6 +127,7 @@ local LocalPlayer = Players.LocalPlayer
 ----- Places -----
 local places = {
 	mainMenu = 4616652839, myHome = 5451410109, dungeonSelect = 7524809704, tournament = 6602058266,
+	mentorFight = 8184506020,                                       -- the sensei fight (training 5/5), a private server
 }
 local function placeKind()
 	local id = game.PlaceId
@@ -134,6 +135,7 @@ local function placeKind()
 	if id == places.myHome then return "home" end
 	if id == places.dungeonSelect then return "dungeonselect" end
 	if id == places.tournament then return "tournament" end
+	if id == places.mentorFight then return "bossbattle" end
 	if workspace:FindFirstChild("dungeons") then return "dungeon" end
 	if workspace:FindFirstChild("cutscene") then return "eventboss" end
 	if workspace:FindFirstChild("bossbattle") then return "bossbattle" end
@@ -533,8 +535,9 @@ local defaultFlags = {
 	["ui bg alpha"] = 15,
 	["ui blur"] = true,
 	["ui debug"] = false,
-	["ui dock"] = "Bottom",
+	["ui dock"] = "Side",
 	["ui edge glow"] = false,
+	["ui edge gradient"] = false,
 	["ui font"] = "Montserrat",
 	["ui glow"] = true,
 	["ui hud keys"] = false,
@@ -544,11 +547,12 @@ local defaultFlags = {
 	["ui live"] = false,
 	["ui menu key"] = "RightShift",
 	["ui mouse"] = true,
-	["ui pagetabs"] = "Header",
+	["ui pagetabs"] = "Sidebar",
 	["ui sounds"] = false,
+	["ui texture"] = "Marble",
 	["ui textsize"] = "Normal",
 	["ui theme"] = "OLED",
-	["ui transparency"] = 0,
+	["ui transparency"] = 5,
 	-- Farm
 	["dl boss"] = false,
 	["dl chi"] = false,
@@ -639,13 +643,6 @@ local defaultFlags = {
 	["esp throttle"] = false,
 	["esp tsize"] = 14,
 	["esp user"] = true,
-	["w ambient"] = "B2B2B2",
-	["w clock"] = 14,
-	["w customamb"] = false,
-	["w customtime"] = false,
-	["w fullbright"] = false,
-	["w nofog"] = false,
-	["w noshadows"] = false,
 	-- Player
 	["cc part"] = "Hair",
 	["cc rb body"] = false,
@@ -688,8 +685,14 @@ Window = Lib:CreateWindow({
 	Tags = { "SHINDO" },
 	ToggleKey = Enum.KeyCode.RightShift,
 	Size = Vector2.new(850, 500),
-	PageTabs = "Header",                                          -- page names sit in the title row, like Dashboard / Settings
-	Blur = true,                                                  -- blurs the game while the menu is open (Settings › Window › Look)
+	-- the Minigames / Target Assist look: tabs down the side, each tab's pages under it while it is open
+	DockSide = "Side",
+	PageTabs = "Sidebar",
+	Blur = true,
+	BlurSize = 20,
+	Texture = "Marble",
+	EdgeGradient = false,
+	BackgroundTransparency = 0.05,
 	Defaults = defaultFlags,
 	ResetButtons = false,                                         -- no reset icons for now (an element can ask for one with Reset = true)
 	OnClose = function() if unloadThis then unloadThis() end end,
@@ -704,25 +707,45 @@ local function reportFileErrors()
 end
 reportFileErrors()
 
-Window:DashboardTab({ Info = {
+Window:DashboardTab({ Icon = false, Info = {
 	{ "Location", placeName() },
 	{ "Spin", tostring(statz() and statz():FindFirstChild("spins") and statz().spins.Value or "-") },
 	{ "Rank", tostring(statz() and statz():FindFirstChild("prestige") and statz().prestige:FindFirstChild("rank") and statz().prestige.rank.Value or "-") },
 	{ "queue_on_teleport", queue and "Yes" or "No" },
 } })
 
+-- A card's live state on the right of its title row, its title dot green while it runs (yellow while it waits), and
+-- with meta ({ Tab }) the same state on the Dashboard's Modules list. read() returns the text and "success"
+-- (running), "warning" (on, waiting) or nil (off, the title row then stays empty unless it has something to say);
+-- it is asked twice a second and only changes redraw.
+local function liveStatus(card, name, read, meta)
+	local head = card:HeaderText({ Text = "", Color = "muted" })
+	local shown
+	loop(name .. " status", 0.5, function()
+		local text, role = read()
+		text = tostring(text or "")
+		if shown == text .. "|" .. tostring(role) then return end
+		shown = text .. "|" .. tostring(role)
+		head:Set(text)
+		head:SetColor(role or "muted")
+		card:SetDot(role)
+		if meta then Window:SetModule(name, role and "On" or "Off", role and text or nil, meta) end
+	end)
+end
+
 local Tabs = {
-	Farm = Window:Tab({ Title = "Farm", Icon = "swords" }),
-	Spin = placeType == "menu" and Window:Tab({ Title = "Spin", Icon = "dices" }) or nil,   -- spins only work in the main menu
-	Combat = Window:Tab({ Title = "Combat", Icon = "crosshair", Compact = true }),
-	Visuals = Window:Tab({ Title = "Visuals", Icon = "eye" }),
-	Player = Window:Tab({ Title = "Player", Icon = "user-round-cog" }),
-	Loadout = Window:Tab({ Title = "Loadout", Icon = "dna" }),
-	Server = Window:Tab({ Title = "Server", Icon = "server", Compact = true }),
+	Farm = Window:Tab({ Title = "Farm" }),
+	Spin = placeType == "menu" and Window:Tab({ Title = "Spin" }) or nil,   -- spins only work in the main menu
+	Combat = Window:Tab({ Title = "Combat", Compact = true }),
+	Visuals = Window:Tab({ Title = "Visuals" }),
+	Player = Window:Tab({ Title = "Player" }),
+	Loadout = Window:Tab({ Title = "Loadout" }),
+	Server = Window:Tab({ Title = "Server", Compact = true }),
 }
 -- Player tab: four pages, Player (game features), Movement, Teleports and Colors
 local playerPage = Tabs.Player:Page("Player")
 local movementPage = Tabs.Player:Page("Movement", { Compact = true })
+local mechPage = Tabs.Player:Page("Mechanics", { Compact = true })
 local teleportsPage = Tabs.Player:Page("Teleports")
 local colorsPage = Tabs.Player:Page("Colors")
 
@@ -730,7 +753,7 @@ if placeType == "tournament" then
 	Window:Notify({ Title = "Tournament", Content = "You are in tournament mode. Exploiting here can easily get you banned.", Icon = "triangle-alert", Color = "warning" })
 end
 
------ Universal: Silent Aim · ESP · World · Player · Server -----
+----- Universal: Silent Aim · ESP · Player · Server -----
 do
 ----- Services -----
 local function service(name)
@@ -741,21 +764,18 @@ local Players = service("Players")
 local RunService = service("RunService")
 local UserInputService = service("UserInputService")
 local Workspace = service("Workspace")
-local Lighting = service("Lighting")
 local TeleportService = service("TeleportService")
 local HttpService = service("HttpService")
 local VirtualUser = service("VirtualUser")
 
 local LocalPlayer = Players.LocalPlayer
-local Mouse = LocalPlayer:GetMouse()
 local Camera = Workspace.CurrentCamera
 local FindFirstChild = game.FindFirstChild                      -- a plain call so no namecall happens inside the hook
 
 local env = (getgenv and getgenv()) or _G
 
 local newcclosure = newcclosure or function(f) return f end
-local vec2, vec3, cframe, rgb = Vector2.new, Vector3.new, CFrame.new, Color3.new
-local floor = math.floor
+local vec2, vec3, rgb = Vector2.new, Vector3.new, Color3.new
 local black, white = rgb(0, 0, 0), rgb(1, 1, 1)
 
 ----- Settings -----
@@ -765,6 +785,7 @@ local settings = {
     SA_InfRange = false,                                             -- Parvus-style ScreenPointToRay (see the hook)
     SA_VisCheck = false, SA_MaxDist = 1000,
     SA_Predict = false, SA_PredStrength = 100,
+    SA_TeamCheck = true, SA_Spread = 0, SA_MouseHook = false, SA_TPMark = false,
     -- fov
     FOV_Show = true, FOV_Radius = 120, FOV_Sides = 64, FOV_Thick = 1, FOV_Color = rgb(1, 1, 1), FOV_Alpha = 0,
     FOV_Filled = false, FOV_Origin = "Mouse", FOV_TargetLine = false,
@@ -780,10 +801,8 @@ local settings = {
     DistanceThrottle = false, OffscreenSleep = false,
     ColTarget = rgb(0.75, 0.45, 1),
     -- world
-    Fullbright = false, NoFog = false, CustomTime = false, ClockTime = 14, NoShadows = false,
-    CustomAmbient = false, Ambient = rgb(0.7, 0.7, 0.7),
     -- player
-    NoClip = false, AntiAfk = true, ClickTP = false, UnlockZoom = false,
+    NoClip = false, AntiAfk = true, ClickTP = false, ClickTPDistance = 500, UnlockZoom = false, HopMode = "Random",
     -- server
     StaffAlert = false, StaffGroup = 0, StaffRank = 1, StaffAction = "Notify", AutoRejoin = false,
 }
@@ -905,13 +924,54 @@ local function fovOrigin()
     return UserInputService:GetMouseLocation()
 end
 
+----- Silent Aim: who the game lets you hit (squad, dead, duel, rogue, friendly fire, party war, owner, zombify) -----
+local function valueOf(parent, name)
+    local o = parent and parent:FindFirstChild(name)
+    if o and o:IsA("ValueBase") then return o.Value end
+end
+local function relations(plr)
+    local statz = plr:FindFirstChild("statz")
+    local duel = statz and statz:FindFirstChild("duel")
+    local char = plr.Character
+    local party = valueOf(plr, "currentparty")
+    local partyObject = typeof(party) == "Instance" and party or nil
+    local owner = char and char:FindFirstChild("owner")
+    return {
+        player = plr, character = char, party = party,
+        duel = duel and duel:IsA("ValueBase") and duel.Value or nil, duel2 = valueOf(duel, "duel2"), inDuel = valueOf(duel, "induel") == true,
+        rogue = valueOf(statz, "rogue"), hasOwner = owner ~= nil and owner:IsA("ValueBase"),
+        owner = owner and owner:IsA("ValueBase") and owner.Value or nil,
+        zombify = char ~= nil and char:FindFirstChild("zombify") ~= nil,
+        friendlyFire = valueOf(partyObject, "friendlyfire") == true,
+        partyWar = partyObject ~= nil and partyObject:FindFirstChild("partywar") ~= nil,
+    }
+end
+local function duelWith(r, char) return r.inDuel and (r.duel == char or r.duel2 == char) end
+-- true when the game would not let `own` hit `r`
+local function protectedFrom(r, own)
+    if r.zombify or own.zombify then return false end
+    local mutual = duelWith(r, own.character) and duelWith(own, r.character)
+    local blocked
+    if own.party ~= nil and r.party == own.party then
+        blocked = not r.friendlyFire or (own.hasOwner and r.hasOwner and own.owner == r.owner) or (r.hasOwner and r.owner == own.character)
+    else
+        local team, myTeam = r.player.Team, own.player.Team
+        blocked = not r.player.Neutral and not own.player.Neutral and team ~= nil and myTeam ~= nil and team.Name == myTeam.Name and not mutual
+    end
+    if own.party ~= nil and r.party ~= nil and own.party ~= r.party and own.partyWar and r.partyWar then blocked = false end
+    if not workspace:FindFirstChild("arena") and (own.rogue or r.rogue) then blocked = false end
+    if own.inDuel or r.inDuel then return not mutual end              -- a duel with somebody else always wins
+    return blocked
+end
+
 local function findTarget()
     local origin = fovOrigin()
     local best, bestScore = nil, math.huge
+    local own = settings.SA_TeamCheck and relations(LocalPlayer)
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LocalPlayer then
             local char, hum, root = getCharacter(plr)
-            if char and isAlive(hum) then
+            if char and isAlive(hum) and not char:FindFirstChild("stayonground") and not (own and protectedFrom(relations(plr), own)) then
                 local dist = (root.Position - Camera.CFrame.Position).Magnitude
                 if dist <= settings.SA_MaxDist then
                     local part = pickPart(plr, char, origin)
@@ -938,7 +998,29 @@ local function findTarget()
     return best
 end
 
-local function roll() return math.random(1, 100) <= settings.SA_HitChance end
+-- Hit chance and spread are rolled once per shot window (0.1 s), and again on every new click.
+local Roll = { t = -math.huge, passed = true, x = 0, y = 0, z = 0, rng = Random.new() }
+local function roll()
+    local chance = settings.SA_HitChance
+    if chance <= 0 then return false end
+    local now = os.clock()
+    if now - Roll.t > 0.1 then
+        Roll.t = now
+        Roll.passed = chance >= 100 or Roll.rng:NextNumber(0, 100) < chance
+        Roll.x, Roll.y, Roll.z = Roll.rng:NextNumber(-1, 1), Roll.rng:NextNumber(-1, 1), Roll.rng:NextNumber(-1, 1)
+    end
+    return Roll.passed
+end
+-- the point to hit: the target's (predicted) position plus this shot's spread inside the part
+local function aimPoint(target)
+    local part, pos = target.Part, target.Position
+    local spread = settings.SA_Spread or 0
+    if spread > 0 and part and part.Parent then
+        local half = part.Size * 0.5 * (spread / 100)
+        pos = pos + part.CFrame:VectorToWorldSpace(Vector3.new(Roll.x * half.X, Roll.y * half.Y, Roll.z * half.Z))
+    end
+    return pos
+end
 
 local function installNamecallHook()
     if Silent.Hooked or not CanHook then return Silent.Hooked end
@@ -966,9 +1048,10 @@ local function installNamecallHook()
         if not (hub.Running and settings.SA_Enabled and target and Camera and self == Camera) or checkcaller() then return end
         local method = getnamecallmethod()
         if (method ~= "ScreenPointToRay" and method ~= "ViewportPointToRay") or not roll() then return end
-        local direction = target.Position - Camera.CFrame.Position
+        local position = aimPoint(target)
+        local direction = position - Camera.CFrame.Position
         if direction.Magnitude <= 0.001 then return end
-        if settings.SA_InfRange then return Ray.new(target.Position, direction) end
+        if settings.SA_InfRange then return Ray.new(position, direction) end
         return Ray.new(Camera.CFrame.Position, direction.Unit)
     end
     state.handler = redirect
@@ -979,6 +1062,73 @@ local function installNamecallHook()
     end
     return true
 end
+
+-- Mouse Hit Hook: for skills that read Mouse.Hit / Mouse.Target instead of a ray. Installed only when switched on,
+-- because every property read in the game then passes through __index.
+local function installMouseHook()
+    if not (CanHook and settings.SA_Enabled and settings.SA_MouseHook) then return false end
+    local state = env.QustahShindoIndexV1
+    if not state then
+        local okMouse, mouse = pcall(function() return LocalPlayer:GetMouse() end)
+        if not okMouse or not mouse then return false end
+        state = { mouse = mouse }
+        local wrapper = newcclosure(function(self, key)
+            if (key == "Hit" or key == "Target") and self == state.mouse and state.handler and not checkcaller() then
+                local ok, value = pcall(state.handler, key)
+                if ok and value ~= nil then return value end
+            end
+            return state.previous(self, key)
+        end)
+        local ok, previous = pcall(hookmetamethod, game, "__index", wrapper)
+        if not ok or type(previous) ~= "function" then
+            hubError("Mouse Hit Hook", previous or "Hook did not return the original function")
+            return false
+        end
+        state.previous = previous
+        env.QustahShindoIndexV1 = state
+    end
+    if state.handler and state.owner == hub then return true end
+    local function handler(key)
+        local target = Silent.Target
+        if not (hub.Running and settings.SA_Enabled and settings.SA_MouseHook and target and Camera) or not roll() then return nil end
+        if key == "Target" then return target.Part end
+        local pos = aimPoint(target)
+        local look = pos - Camera.CFrame.Position
+        if look.Magnitude > 0.0001 then return CFrame.lookAt(pos, pos + look) end
+        return CFrame.new(pos)
+    end
+    state.handler, state.owner = handler, hub
+    hub.Cleanup[#hub.Cleanup + 1] = function() if state.handler == handler then state.handler, state.owner = nil, nil end end
+    return true
+end
+
+-- TP Mark: a left click fires the closest TP mark (projectileparent.weewoo) inside the FOV and in click range
+local function clickTPMark()
+    local _, hum, root = getCharacter(LocalPlayer)
+    local container = workspace:FindFirstChild("projectileparent")
+    if not (root and hum and hum.Health > 0 and container and Camera) then return end
+    local origin = fovOrigin()
+    local best, limit = nil, settings.FOV_Radius
+    for _, object in ipairs(container:GetChildren()) do
+        local click = object.Name == "weewoo" and object:FindFirstChild("clickpart")
+        click = click and click:FindFirstChild("CLICKPART")
+        local detector = click and click:FindFirstChildOfClass("ClickDetector")
+        if detector and click:IsA("BasePart") and (click.Position - root.Position).Magnitude <= detector.MaxActivationDistance then
+            local sp, on = toScreen(click.Position)
+            local d = (sp - origin).Magnitude
+            if on and d < limit then best, limit = detector, d end
+        end
+    end
+    if best and fireclickdetector then pcall(fireclickdetector, best) end
+end
+hubConnect(UserInputService.InputBegan, function(input, processed)
+    if not hub.Running then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        Roll.t = -math.huge                                          -- a new click is a new shot: roll again
+    end
+    if processed or not settings.SA_TPMark or UserInputService:GetFocusedTextBox() then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then clickTPMark() end
+end)
 
 ----- FOV drawings -----
 -- Drawing objects of the FOV circle and the target line (Combat): created on first use, hidden when a frame does
@@ -1095,68 +1245,6 @@ local function updateGlobal()
     hideUnused(Global)
 end
 
------ World (Lighting) -----
-local WorldOriginal = {}
-local Atmospheres = { items = {} }
-local function worldProperty(key, wanted)
-    if wanted == nil then
-        if WorldOriginal[key] ~= nil then
-            Lighting[key] = WorldOriginal[key]
-            WorldOriginal[key] = nil
-        end
-    else
-        if WorldOriginal[key] == nil then WorldOriginal[key] = Lighting[key] end
-        if Lighting[key] ~= wanted then Lighting[key] = wanted end
-    end
-end
-function Atmospheres.add(obj)
-    if not obj:IsA("Atmosphere") or Atmospheres.items[obj] then return end
-    local entry = { original = obj.Density }
-    Atmospheres.items[obj] = entry
-    local function suppress()
-        if settings.NoFog and Atmospheres.items[obj] == entry and obj.Density ~= 0 then obj.Density = 0 end
-    end
-    entry.connection = obj:GetPropertyChangedSignal("Density"):Connect(suppress)
-    suppress()
-end
-function Atmospheres.remove(obj)
-    local entry = Atmospheres.items[obj]
-    if not entry then return end
-    Atmospheres.items[obj] = nil
-    entry.connection:Disconnect()
-    pcall(function() if obj.Density == 0 then obj.Density = entry.original end end)
-end
-local function fogDensity(on)
-    if on and not Atmospheres.added then
-        Atmospheres.added = Lighting.ChildAdded:Connect(Atmospheres.add)
-        Atmospheres.removed = Lighting.ChildRemoved:Connect(Atmospheres.remove)
-        for _, obj in ipairs(Lighting:GetChildren()) do Atmospheres.add(obj) end
-    elseif not on and Atmospheres.added then
-        Atmospheres.added:Disconnect()
-        Atmospheres.removed:Disconnect()
-        Atmospheres.added, Atmospheres.removed = nil, nil
-        for obj in pairs(Atmospheres.items) do Atmospheres.remove(obj) end
-    end
-end
-local function restoreWorld()
-    for key in pairs(WorldOriginal) do worldProperty(key, nil) end
-    fogDensity(false)
-end
-local brightAmbient = rgb(0.7, 0.7, 0.7)
-local function updateWorld()
-    local ambient = (settings.CustomAmbient and settings.Ambient) or (settings.Fullbright and brightAmbient) or nil
-    local shadows
-    if settings.NoShadows or settings.Fullbright then shadows = false end
-    worldProperty("Brightness", settings.Fullbright and 2 or nil)
-    worldProperty("Ambient", ambient)
-    worldProperty("OutdoorAmbient", ambient)
-    worldProperty("GlobalShadows", shadows)
-    worldProperty("ClockTime", settings.CustomTime and settings.ClockTime or nil)
-    worldProperty("FogStart", settings.NoFog and 1e6 or nil)
-    worldProperty("FogEnd", settings.NoFog and 1e6 or nil)
-    fogDensity(settings.NoFog)
-end
-
 ----- Player (movement) -----
 local NoClip = { parts = {}, changed = {} }
 function NoClip.restore(part)
@@ -1216,14 +1304,26 @@ hubConnect(RunService.Heartbeat, function()
     end
 end)
 
-hubConnect(UserInputService.InputBegan, function(input, processed)
-    if processed or not (hub.Running and settings.ClickTP) then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1 and UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
-        local _, _, root = getCharacter(LocalPlayer)
-        local hit = Mouse.Hit
-        if root and hit then root.CFrame = cframe(hit.Position + vec3(0, 3, 0)) * (root.CFrame - root.CFrame.Position) end
-    end
-end)
+-- Click TP (its key in Player › Movement): to the point under the cursor, at most Click TP distance away
+local function clickTeleport()
+    if not (hub.Running and settings.ClickTP) or UserInputService:GetFocusedTextBox() then return end
+    local char, hum, root = getCharacter(LocalPlayer)
+    if not (char and root and Camera and hum and hum.Health > 0) then return end
+    local cursor = UserInputService:GetMouseLocation()
+    local ray = Camera:ViewportPointToRay(cursor.X, cursor.Y)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { char, Camera }
+    local maximum = settings.ClickTPDistance
+    local direction = ray.Direction.Unit
+    local hit = workspace:Raycast(ray.Origin, direction * (maximum + (ray.Origin - root.Position).Magnitude), params)
+    local destination = hit and (hit.Position + vec3(0, hum.HipHeight + root.Size.Y / 2, 0)) or (root.Position + direction * maximum)
+    local offset = destination - root.Position
+    if offset.Magnitude > maximum then destination = root.Position + offset.Unit * maximum end
+    hum.Sit = false
+    char:PivotTo(char:GetPivot() + (destination - root.Position))
+    root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+end
 
 ----- Anti-AFK -----
 do
@@ -1301,7 +1401,8 @@ local function fetchServers()
     return list
 end
 local hopBusy = false
-local function serverHop()                                        -- a random server with room (the server list sorts by itself)
+-- a server with room: a random one, the one with the fewest players or the lowest ping (Server › Options › Hop method)
+local function serverHop(mode)
     if not hub.Running or hopBusy then return end
     hopBusy = true
     local ok, err = pcall(function()
@@ -1311,7 +1412,16 @@ local function serverHop()                                        -- a random se
             notify("Server hop", "No suitable server found", "server-off", "warning")
             return
         end
-        local pick = list[math.random(1, #list)]
+        local pick
+        if mode == "Low players" then
+            table.sort(list, function(a, b) return (a.playing or 0) < (b.playing or 0) end)
+            pick = list[1]
+        elseif mode == "Lowest ping" then
+            table.sort(list, function(a, b) return (a.ping or 9999) < (b.ping or 9999) end)
+            pick = list[1]
+        else
+            pick = list[math.random(1, #list)]
+        end
         notify("Server hop", ("Joining a server with %d/%d players"):format(pick.playing or 0, pick.maxPlayers or 0), "shuffle")
         if hub.Running then TeleportService:TeleportToPlaceInstance(game.PlaceId, pick.id, LocalPlayer) end
     end)
@@ -1326,7 +1436,7 @@ local function checkStaff(plr)
         local ok, rank = pcall(function() return plr:GetRankInGroup(settings.StaffGroup) end)
         if not (hub.Running and settings.StaffAlert and ok and rank and rank >= settings.StaffRank) then return end
         notify("Staff in game", ("%s (rank %d) joined the server"):format(plr.Name, rank), "shield-alert", "danger")
-        if settings.StaffAction == "Hop" then serverHop()
+        if settings.StaffAction == "Hop" then serverHop("Random")
         elseif settings.StaffAction == "Leave" then LocalPlayer:Kick("Qustāh: staff joined, left the game") end
     end)
 end
@@ -1334,17 +1444,18 @@ end
 ----- Combat -----
 do
 local Combat = Tabs.Combat
-local Aim = Combat:Card({ Title = "Silent Aim", Icon = "target", Desc = "Redirects your shots to the target without moving the camera" })
+local Aim = Combat:Card({ Title = "Silent Aim", Icon = "target", Desc = "Bends ur shots without movin da camera" })
 if not CanHook then
     Combat.Pages[1]:Warning("Your executor doesn't support hookmetamethod; Silent Aim won't work.", { Title = "No hook", Level = "danger" })
 end
 local function refreshAimStatus()
     local active = settings.SA_Enabled and CanHook and installNamecallHook()
+    if active and settings.SA_MouseHook then installMouseHook() end
     local limited = not CanHook or settings.SA_Enabled and not active
     Window:SetModule("Silent Aim", limited and "Limited" or (active and "On" or "Off"),
-        limited and "Hook unavailable" or nil, { Icon = "target", Tab = "Combat" })
+        limited and "Hook unavailable" or nil, { Tab = "Combat" })
 end
-local saToggle = Aim:Toggle({ Title = "Enabled", Flag = "sa_enabled", Default = false, Bindable = true,
+local saToggle = Aim:Toggle({ Title = "Enabled", PillTitle = "Silent aim", Flag = "sa_enabled", Default = false, Bindable = true,
     Callback = function(on)
         settings.SA_Enabled = on
         if not on then Silent.Target = nil end
@@ -1354,47 +1465,49 @@ if not CanHook then saToggle:Lock("Executor doesn't support hooks") end
 Aim:Slider({ Title = "Hit chance", Flag = "sa_hitchance", Min = 0, Max = 100, Default = 100, Suffix = "%", Callback = set("SA_HitChance") })
 Aim:Segment({ Title = "Target part", Flag = "sa_part", Items = { "Head", "Torso", "Random", "Closest" }, Default = "Head", Wide = true, Callback = set("SA_Part") })
 Aim:Dropdown({ Title = "Priority", Flag = "sa_priority", Default = "Mouse", Items = {
-    { Title = "Mouse", Desc = "Closest to cursor" },
-    { Title = "Distance", Desc = "Closest to you" },
-    { Title = "Health", Desc = "Lowest health" },
+    { Title = "Mouse", Desc = "Closest to ur cursor" },
+    { Title = "Distance", Desc = "Closest to u" },
+    { Title = "Health", Desc = "Lowest hp" },
 }, Callback = set("SA_Priority") })
-Aim:Toggle({ Title = "Inf range", Desc = "Hits the target at any distance (Parvus method)", Flag = "sa_infrange", Default = false,
+Aim:Toggle({ Title = "Inf range", Desc = "Hits da target at any range", Flag = "sa_infrange", Default = false,
     DependsOn = { Flag = "sa_enabled", Mode = "Hide", Reason = "" }, Callback = set("SA_InfRange") })
+Aim:Slider({ Title = "Aim spread", Desc = "Spreads hits over da part", Flag = "sa_spread", Min = 0, Max = 100, Default = 0, Step = 5, Suffix = "%",
+    Callback = set("SA_Spread") })
+local mouseHookToggle = Aim:Toggle({ Title = "Mouse Hit Hook", Desc = "For skills that read Mouse.Hit", Flag = "sa_mousehook", Default = false,
+    Callback = function(on) settings.SA_MouseHook = on if on and settings.SA_Enabled then installMouseHook() end end })
+if not CanHook then mouseHookToggle:Lock("Executor doesn't support hooks") end
+local tpMarkToggle = Aim:Toggle({ Title = "TP Mark", Desc = "Left click throws da TP mark at ur target", Flag = "sa_tpmark", Default = false,
+    Callback = set("SA_TPMark") })
+if type(fireclickdetector) ~= "function" then tpMarkToggle:Lock("Executor doesn't support fireclickdetector") end
 
 local Checks = Combat:Card({ Title = "Checks", Icon = "shield-check", Side = "Left" })
-Checks:Toggle({ Title = "Visibility check", Desc = "Don't target players behind walls", Flag = "sa_vischeck", Default = false, Callback = set("SA_VisCheck") })
+Checks:Toggle({ Title = "Visibility check", Desc = "Skips ppl behind walls", Flag = "sa_vischeck", Default = false, Callback = set("SA_VisCheck") })
+Checks:Toggle({ Title = "Team check", Desc = "Skips ppl da game won't let u hit", Flag = "sa_teamcheck", Default = true, Callback = set("SA_TeamCheck"),
+    Tooltip = "Squad, Dead, Duel, Rogue, Friendly Fire, Party war, Owner & Zombify" })
 Checks:Slider({ Title = "Max distance", Flag = "sa_maxdist", Min = 50, Max = 3000, Default = 1000, Step = 10, Suffix = " studs", Callback = set("SA_MaxDist") })
-Checks:Toggle({ Title = "Prediction", Desc = "Aim ahead of moving targets", Flag = "sa_predict", Default = false, Callback = set("SA_Predict") })
+Checks:Toggle({ Title = "Prediction", Desc = "Aims ahead of movin targets", Flag = "sa_predict", Default = false, Callback = set("SA_Predict") })
 Checks:Slider({ Title = "Prediction strength", Flag = "sa_predstr", Min = 0, Max = 300, Default = 100, Step = 5, Suffix = "%", DependsOn = { Flag = "sa_predict", Reason = "" }, Callback = set("SA_PredStrength") })
 
--- Right column: the preview first, then the FOV basics (colour as swatches) and its style
-local PreviewCard = Combat:Card({ Title = "Preview", Icon = "scan", Side = "Right" })
-local fovPreview = PreviewCard:FovPreview({ Height = 140 })
-local function refreshFov()
-    fovPreview:Update({ Radius = settings.FOV_Radius, Sides = settings.FOV_Sides, Thickness = settings.FOV_Thick, Color = settings.FOV_Color,
-        Transparency = settings.FOV_Alpha, Filled = settings.FOV_Filled, FillColor = settings.FOV_Color, FillTransparency = 0.85, Visible = settings.FOV_Show })
-end
-local function fovSet(key) return function(v) settings[key] = v refreshFov() end end
+-- Right column: the FOV basics (colour as swatches) and its style
 local FovCard = Combat:Card({ Title = "FOV", Icon = "circle-dashed", Side = "Right" })
-FovCard:Toggle({ Title = "Show FOV", Flag = "fov_show", Default = true, Callback = fovSet("FOV_Show") })
-FovCard:Slider({ Title = "Radius", Flag = "fov_radius", Min = 10, Max = 600, Default = 120, Suffix = " px", Callback = fovSet("FOV_Radius") })
+FovCard:Toggle({ Title = "Show FOV", Desc = "Da circle on ur screen", Flag = "fov_show", Default = true, Callback = set("FOV_Show") })
+FovCard:Slider({ Title = "Radius", Flag = "fov_radius", Min = 10, Max = 600, Default = 120, Suffix = " px", Callback = set("FOV_Radius") })
 -- quick colours; the picker in "FOV style" holds the saved colour (any colour, with transparency), the swatches only set it
 local fovColorOrder = FovCard:_order()
 FovCard:Segment({ Title = "Origin", Flag = "fov_origin", Items = { "Mouse", "Center" }, Default = "Mouse", Callback = function(v) settings.FOV_Origin = v end })
 local FovStyle = Combat:Card({ Title = "FOV style", Icon = "sliders-horizontal", Side = "Right" })
-FovStyle:Slider({ Title = "Sides", Flag = "fov_sides", Min = 3, Max = 64, Default = 64, Callback = fovSet("FOV_Sides") })
-FovStyle:Slider({ Title = "Thickness", Flag = "fov_thick", Min = 1, Max = 5, Default = 1, Callback = fovSet("FOV_Thick") })
+FovStyle:Slider({ Title = "Sides", Flag = "fov_sides", Min = 3, Max = 64, Default = 64, Callback = set("FOV_Sides") })
+FovStyle:Slider({ Title = "Thickness", Flag = "fov_thick", Min = 1, Max = 5, Default = 1, Callback = set("FOV_Thick") })
 FovCard:ColorChoice({ Order = fovColorOrder, PickerCard = FovStyle,
     Swatches = { Title = "Color", Style = "Dots", Default = "White", Items = {
     { "White", Color3.fromRGB(255, 255, 255) }, { "Red", Color3.fromRGB(224, 70, 70) }, { "Blue", Color3.fromRGB(127, 180, 255) },
     { "Green", Color3.fromRGB(91, 210, 122) }, { "Gold", Color3.fromRGB(242, 184, 75) }, { "Violet", Color3.fromRGB(180, 139, 232) },
 } },
     Picker = { Title = "Custom color", Flag = "fov_color", Default = Color3.new(1, 1, 1), Alpha = true, Transparency = 0 },
-    Callback = function(c, t) settings.FOV_Color = c if t ~= nil then settings.FOV_Alpha = t end refreshFov() end,
+    Callback = function(c, t) settings.FOV_Color = c if t ~= nil then settings.FOV_Alpha = t end end,
 })
-FovStyle:Toggle({ Title = "Filled", Flag = "fov_filled", Default = false, Callback = fovSet("FOV_Filled") })
-FovStyle:Toggle({ Title = "Target line", Desc = "Line from FOV center to target", Flag = "fov_tline", Default = false, Callback = set("FOV_TargetLine") })
-refreshFov()
+FovStyle:Toggle({ Title = "Filled", Desc = "Fills da circle in", Flag = "fov_filled", Default = false, Callback = set("FOV_Filled") })
+FovStyle:Toggle({ Title = "Target line", Desc = "A line from da FOV to ur target", Flag = "fov_tline", Default = false, Callback = set("FOV_TargetLine") })
 
 end
 
@@ -1406,29 +1519,29 @@ local EspPage = Visuals:Page("ESP")
 -- Card tabs: ESP (Range / Performance), Elements (Text / Health / Mode) on the left; Preview and Chams (Fill / Outline)
 -- on the right; Target pins below.
 local General = EspPage:Card({ Title = "ESP", Icon = "scan-eye", Side = "Left" })
-General:Toggle({ Title = "ESP enabled", Flag = "esp_enabled", Default = true, Bindable = true,
+General:Toggle({ Title = "ESP enabled", Desc = "Info over every player", Flag = "esp_enabled", Default = true, Bindable = true,
     Callback = function(on)
         settings.ESP_Enabled = on
-        Window:SetModule("ESP", EspKit.Missing and "Unavailable" or (on and "On" or "Off"), nil, { Icon = "eye", Tab = "Visuals" })
+        Window:SetModule("ESP", EspKit.Missing and "Unavailable" or (on and "On" or "Off"), nil, { Tab = "Visuals" })
     end })
 local EspTabs = General:Tabs({ "Range", "Performance" })
 EspTabs.Range:Slider({ Title = "Range", Flag = "esp_maxdist", Min = 100, Max = 5000, Default = 2500, Step = 50, Suffix = " studs", Callback = set("ESP_MaxDist") })
-EspTabs.Range:Slider({ Title = "Nearest players", Desc = "Closest unpinned players; pins are extra", Flag = "esp_limit", Min = 5, Max = 30, Default = 30, Callback = set("PlayerLimit") })
-EspTabs.Performance:Toggle({ Title = "Distance throttle", Desc = "Far ESP updates less often", Flag = "esp_throttle", Default = false, Callback = set("DistanceThrottle") })
-EspTabs.Performance:Toggle({ Title = "Offscreen sleep", Desc = "Pauses ESP outside the screen", Flag = "esp_sleep", Default = false, Callback = set("OffscreenSleep") })
+EspTabs.Range:Slider({ Title = "Nearest players", Desc = "Closest ppl, pins are extra", Flag = "esp_limit", Min = 5, Max = 30, Default = 30, Callback = set("PlayerLimit") })
+EspTabs.Performance:Toggle({ Title = "Distance throttle", Desc = "Far ones update less", Flag = "esp_throttle", Default = false, Callback = set("DistanceThrottle") })
+EspTabs.Performance:Toggle({ Title = "Offscreen sleep", Desc = "Pauses when they're off screen", Flag = "esp_sleep", Default = false, Callback = set("OffscreenSleep") })
 
 -- player info, health and mode: what the overhead panel shows (drawn by the ESP module)
 local ElementTabs = EspPage:Card({ Title = "Elements", Icon = "layers", Side = "Left" }):Tabs({ "Text", "Health", "Mode" })
 do
 local InfoCard = ElementTabs.Text
-InfoCard:Toggle({ Title = "Name", Desc = "The player's visible name", Flag = "esp_name", Default = true, Callback = set("Name") })
-InfoCard:Toggle({ Title = "Username", Desc = "The account name, in grey", Flag = "esp_user", Default = true, Callback = set("User") })
-InfoCard:Toggle({ Title = "Distance", Flag = "esp_dist", Default = true, Callback = set("Distance") })
+InfoCard:Toggle({ Title = "Name", Desc = "Their display name", Flag = "esp_name", Default = true, Callback = set("Name") })
+InfoCard:Toggle({ Title = "Username", Desc = "Da account name, in grey", Flag = "esp_user", Default = true, Callback = set("User") })
+InfoCard:Toggle({ Title = "Distance", Desc = "How far they are", Flag = "esp_dist", Default = true, Callback = set("Distance") })
 InfoCard:Slider({ Title = "Name text size", Flag = "esp_tsize", Min = 10, Max = 20, Default = 14, Suffix = " px", Callback = set("TextSize") })
 
 local HealthCard = ElementTabs.Health
-HealthCard:Toggle({ Title = "Health bar", Desc = "Segmented health indicator", Flag = "esp_hbar", Default = true, Callback = set("HealthBar") })
-HealthCard:Toggle({ Title = "Health text", Desc = "Current / maximum health", Flag = "esp_hptext", Default = true, Callback = set("HealthText") })
+HealthCard:Toggle({ Title = "Health bar", Desc = "Their hp as a bar", Flag = "esp_hbar", Default = true, Callback = set("HealthBar") })
+HealthCard:Toggle({ Title = "Health text", Desc = "Hp as numbers", Flag = "esp_hptext", Default = true, Callback = set("HealthText") })
 HealthCard:Slider({ Title = "Health bar segments", Flag = "esp_hpseg", Min = 1, Max = 10, Default = 5, DependsOn = { Flag = "esp_hbar", Reason = "" }, Callback = set("HealthSegments") })
 end
 
@@ -1455,13 +1568,13 @@ end, Controls = {
 
 do
 local ModeCard = ElementTabs.Mode
-ModeCard:Toggle({ Title = "Mode bar", Desc = "Shows player mode HP", Flag = "esp_mbar", Default = true, Callback = set("ModeBar") })
-ModeCard:Toggle({ Title = "Mode text", Desc = "Current mode amount", Flag = "esp_mtext", Default = false, DependsOn = { Flag = "esp_mbar", Reason = "" }, Callback = set("ModeText") })
+ModeCard:Toggle({ Title = "Mode bar", Desc = "Their mode as a bar", Flag = "esp_mbar", Default = true, Callback = set("ModeBar") })
+ModeCard:Toggle({ Title = "Mode text", Desc = "Mode as numbers", Flag = "esp_mtext", Default = false, DependsOn = { Flag = "esp_mbar", Reason = "" }, Callback = set("ModeText") })
 ModeCard:Slider({ Title = "Mode bar segments", Flag = "esp_mseg", Min = 1, Max = 10, Default = 1, DependsOn = { Flag = "esp_mbar", Reason = "" }, Callback = set("ModeSegments") })
 
 
 -- Target Pins: pinned players ignore the range and the nearest-players limit
-local PinsCard = EspPage:Card({ Title = "Target pins", Icon = "pin", Wide = "Bottom", Desc = "Pinned players ignore range and Nearest players" })
+local PinsCard = EspPage:Card({ Title = "Target pins", Icon = "pin", Wide = "Bottom", Desc = "Pinned ppl ignore range nd da limit" })
 PinsCard:PlayerList({ Flag = "esp_pins", Multi = true, Height = 120, Callback = function(ids)
     local pins = {}
     for _, id in ipairs(type(ids) == "table" and ids or { ids }) do if tonumber(id) then pins[tonumber(id)] = true end end
@@ -1471,7 +1584,7 @@ end
 
 do -- Visuals › ESP (Chams) and Style (a block: their locals end here)
 local Chams = EspPage:Card({ Title = "Chams", Icon = "paint-bucket", Side = "Right" })
-Chams:Toggle({ Title = "Chams", Flag = "esp_chams", Default = true, Style = "Switch", Callback = set("Chams") })
+Chams:Toggle({ Title = "Chams", Desc = "Colours them through walls", Flag = "esp_chams", Default = true, Style = "Switch", Callback = set("Chams") })
 local ChamsTabs = Chams:Tabs({ "Fill", "Outline" })
 ChamsTabs.Fill:Slider({ Title = "Fill transparency", Flag = "esp_chamsfill", Min = 0, Max = 100, Default = 65, Suffix = "%", DependsOn = { Flag = "esp_chams", Reason = "" },
     Callback = function(v) settings.ChamsFill = v / 100 end })
@@ -1491,37 +1604,6 @@ Window:Value({ Flag = "esp_modecolors", Default = "Aurora", Callback = set("Mode
 Window:Value({ Flag = "esp_mdstyle", Default = "Stripes", Callback = set("ModeBarStyle") })
 Window:Value({ Flag = "esp_mdopacity", Default = 100, Callback = function(v) settings.ModeBarOpacity = clampOpacity(v) end })
 end
-
------ World -----
-local World = Visuals:Page("World", { Compact = true })
-local Light = World:Card({ Title = "Lighting", Icon = "lightbulb" })
-Light:Toggle({ Title = "Fullbright", Flag = "w_fullbright", Default = false, Callback = set("Fullbright") })
-Light:Toggle({ Title = "No fog", Flag = "w_nofog", Default = false, Callback = set("NoFog") })
-Light:Toggle({ Title = "No shadows", Flag = "w_noshadows", Default = false, Callback = set("NoShadows") })
-
--- Sky: a small picture of the sky at the chosen hour (the game's own hour while Custom time is off)
-local SkyCard = World:Card({ Title = "Sky · Ambient", Icon = "sun", Side = "Right" })
-local skyPreview = SkyCard:SkyPreview({ Height = 74, Read = function()
-    return { Hour = settings.CustomTime and settings.ClockTime or Lighting.ClockTime,
-        Ambient = settings.CustomAmbient and settings.Ambient or Lighting.Ambient, FromGame = not settings.CustomTime }
-end })
-local function drawSky() skyPreview:Update() end
-local function skySet(key) return function(v) settings[key] = v drawSky() end end
-SkyCard:Toggle({ Title = "Custom time", Flag = "w_customtime", Default = false, Callback = skySet("CustomTime"),
-    Slider = { Flag = "w_clock", Min = 0, Max = 24, Step = 0.5, Default = 14, Suffix = " h", Callback = skySet("ClockTime") } })
-drawSky()
-
-SkyCard:Divider({ Title = "Ambient" })
-local AmbientCard = SkyCard
-AmbientCard:Toggle({ Title = "Custom ambient", Flag = "w_customamb", Default = false, Callback = skySet("CustomAmbient") })
-AmbientCard:ColorChoice({
-    Swatches = { Title = "Color", Style = "Dots", Default = "Grey", DependsOn = { Flag = "w_customamb", Reason = "" }, Items = {
-    { "Grey", Color3.fromRGB(180, 180, 180) }, { "Warm", Color3.fromRGB(255, 217, 160) }, { "Cold", Color3.fromRGB(160, 196, 255) },
-    { "Violet", Color3.fromRGB(192, 160, 255) }, { "Green", Color3.fromRGB(160, 255, 192) },
-} },
-    Picker = { Title = "Custom color", Flag = "w_ambient", Default = settings.Ambient, DependsOn = { Flag = "w_customamb", Reason = "" } },
-    Callback = function(c) settings.Ambient = c drawSky() end,
-})
 end
 
 ----- Movement -----
@@ -1913,9 +1995,13 @@ local moveTab = movementPage
 moveStops.flyFov = Move.flyFov()                                    -- FOV protection is always on
 
 local Basic = moveTab:Card({ Title = "Movement", Icon = "footprints" })
-Basic:Toggle({ Title = "Always run", Flag = "mv_run", Default = false, Callback = moveToggle("alwaysRun") })
-Basic:Toggle({ Title = "NoClip", Flag = "p_noclip", Default = false, Callback = set("NoClip") })
-Basic:Toggle({ Title = "Click TP", Flag = "p_clicktp", Default = false, Callback = set("ClickTP") })
+Basic:Toggle({ Title = "Always run", Desc = "Sprints without holdin shift", Flag = "mv_run", Default = false, Callback = moveToggle("alwaysRun") })
+Basic:Toggle({ Title = "NoClip", Desc = "Walk through walls", Flag = "p_noclip", Default = false, Callback = set("NoClip") })
+Basic:Toggle({ Title = "Click TP", Desc = "Teleports where u click", Flag = "p_clicktp", Default = false, Callback = set("ClickTP") })
+Basic:Keybind({ Title = "Click TP key", Flag = "p_clicktpkey", Chord = true, Default = { Enum.KeyCode.LeftControl, Enum.UserInputType.MouseButton1 },
+    DependsOn = { Flag = "p_clicktp", Mode = "Hide", Reason = "" }, Pressed = clickTeleport })
+Basic:Slider({ Title = "Click TP distance", Flag = "p_clicktpdist", Min = 10, Max = 500, Step = 5, Default = 500, Suffix = " studs",
+    DependsOn = { Flag = "p_clicktp", Mode = "Hide", Reason = "" }, Callback = set("ClickTPDistance") })
 
 -- Puppet Jump and Wider dash: their on / off switch sits in the card header
 local Puppet = moveTab:Card({ Title = "Puppet Jump", Icon = "rabbit", Side = "Right" })
@@ -1929,7 +2015,7 @@ local Cam = moveTab:Card({ Title = "Camera", Icon = "camera" })
 Cam:Slider({ Title = "FOV", Flag = "mv_fov", Min = 30, Max = 120, Default = 70, Callback = function(v)
     if Move.setFov then Move.setFov(v) else moveCfg.Fov = v end
 end })
-Cam:Toggle({ Title = "Unlock zoom", Flag = "p_zoom", Default = false, Callback = set("UnlockZoom") })
+Cam:Toggle({ Title = "Unlock zoom", Desc = "Zoom out as far as u want", Flag = "p_zoom", Default = false, Callback = set("UnlockZoom") })
 
 local Dash = moveTab:Card({ Title = "Wider dash", Icon = "wind", Side = "Right" })
 Dash:HeaderSwitch({ Flag = "mv_dash", Default = false, Callback = moveToggle("widerDash") })
@@ -1951,7 +2037,7 @@ end
 ----- Server -----
 -- Layout C: server browser on the left (fill bar + ping + one-click Join), Options and Job ID on the right.
 local Server = Tabs.Server
-local SrvCard = Server:Card({ Title = "Servers", Icon = "server", Desc = "Pick by player count and ping" })
+local SrvCard = Server:Card({ Title = "Servers", Icon = "server", Desc = "Pick by players nd ping" })
 
 local servers = SrvCard:ServerList({
     Fetch = fetchServers,
@@ -1964,12 +2050,13 @@ local servers = SrvCard:ServerList({
         notify("Server", ("Joining a server with %d/%d players"):format(server.playing or 0, server.maxPlayers or 0), "log-in")
         TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id, LocalPlayer)
     end,
-    OnHop = function() serverHop() end,
+    OnHop = function() serverHop(settings.HopMode) end,
 })
 Server:FitHeight(SrvCard, servers.Frame, { Min = 110, Fallback = 220 })
 
 local Opt = Server:Card({ Title = "Options", Icon = "settings-2", Side = "Right" })
-Opt:ListItem({ Title = "Staff alert", Icon = "shield-alert", Toggle = true, Flag = "s_staff", Default = false, Callback = function(on)
+Opt:Segment({ Title = "Hop method", Flag = "s_hopmode", Items = { "Random", "Low players", "Lowest ping" }, Default = "Random", Callback = set("HopMode") })
+Opt:ListItem({ Title = "Staff alert", Desc = "Warns u when staff joins", Toggle = true, Flag = "s_staff", Default = false, Callback = function(on)
     settings.StaffAlert = on
     if on then for _, p in ipairs(Players:GetPlayers()) do checkStaff(p) end end
 end })
@@ -1978,31 +2065,23 @@ Opt:Input({ Title = "Group ID", Placeholder = "game's group ID", Flag = "s_group
     Callback = function(text) settings.StaffGroup = tonumber(text) or 0 end })
 Opt:Slider({ Title = "Min rank", Flag = "s_rank", Min = 1, Max = 255, Default = 1, DependsOn = staffDependency, Callback = set("StaffRank") })
 Opt:Segment({ Title = "Action", Flag = "s_action", Items = { "Notify", "Hop", "Leave" }, Default = "Notify", DependsOn = staffDependency, Callback = set("StaffAction") })
-Opt:ListItem({ Title = "Auto rejoin on kick", Icon = "refresh-cw", Toggle = true, Flag = "s_autorejoin", Default = false, Callback = set("AutoRejoin") })
-Opt:ListItem({ Title = "Re-execute after teleport", Icon = "scroll-text", Toggle = true, Flag = "misc_queue", Default = false,
-    Desc = queue and "Hub reopens after teleport" or "Executor doesn't have queue_on_teleport",
+Opt:ListItem({ Title = "Auto rejoin on kick", Desc = "Comes back after a kick", Toggle = true, Flag = "s_autorejoin", Default = false, Callback = set("AutoRejoin") })
+Opt:ListItem({ Title = "Re-execute after teleport", Toggle = true, Flag = "misc_queue", Default = false,
+    Desc = queue and "Hub opens again after a tp" or "Ur executor can't do this (no queue_on_teleport)",
     Callback = function(on)
         if on then queueHub() else queuePermission(hubStopFile, false) end
     end })
 
 local JobCard = Server:Card({ Title = "Job ID", Icon = "hash", Side = "Right" })
 JobCard:Info({ Title = "This server", Value = string.sub(game.JobId, 1, 8), Copy = game.JobId })
-JobCard:ActionInput({ Icon = "log-in", Placeholder = "Job ID", Button = "Join",
+JobCard:ActionInput({ Placeholder = "Job ID", Button = "Join",
     Validate = function(text) if text == "" then return nil end return #text >= 30, #text >= 30 and "Looks valid" or "Job ID is too short" end,
     Callback = function(jobId) TeleportService:TeleportToPlaceInstance(game.PlaceId, jobId, LocalPlayer) end })
 
-local PlayersCard = Server:Card({ Title = "Players", Icon = "users", Wide = "Bottom" })
-local playerTable = PlayersCard:Table({ Height = 150, Search = true,
-    Columns = { "Name", { Title = "Team", Width = 0.22 }, { Title = "HP", Align = "Right", Width = 0.14 }, { Title = "Dist", Align = "Right", Width = 0.16 } },
-    Items = {}, SortBy = "Dist",
-    OnRowClick = function(row)
-        local plr = Players:FindFirstChild(tostring(row[1]))
-        if plr then spectate(plr) notify("Spectate", plr.Name .. " izleniyor", "eye") end
-    end })
 
 ----- Settings + startup -----
-Window:SetModule("ESP", EspKit.Missing and "Unavailable" or (settings.ESP_Enabled and "On" or "Off"), nil, { Icon = "eye", Tab = "Visuals" })
-Window:SetModule("Silent Aim", CanHook and "Off" or "Limited", not CanHook and "no hook" or nil, { Icon = "target", Tab = "Combat" })
+Window:SetModule("ESP", EspKit.Missing and "Unavailable" or (settings.ESP_Enabled and "On" or "Off"), nil, { Tab = "Visuals" })
+Window:SetModule("Silent Aim", CanHook and "Off" or "Limited", not CanHook and "no hook" or nil, { Tab = "Combat" })
 
 Window:OnKick(function()
     if settings.AutoRejoin then task.delay(2, function() if hub.Running and settings.AutoRejoin then rejoin() end end) end
@@ -2045,43 +2124,12 @@ hubConnect(RunService.RenderStepped, function()
     if Render.Available then                                     -- no Drawing API: nothing can be drawn
         safe("FOV", updateGlobal)                                -- FOV circle and target line (Combat)
     end
-    if settings.CustomAmbient or settings.Fullbright or settings.NoShadows or settings.CustomTime or settings.NoFog
-        or next(WorldOriginal) or Atmospheres.added then safe("World", updateWorld) end
     if Spectating then
         local _, hum = getCharacter(Spectating)
         if hum and Camera.CameraSubject ~= hum then Camera.CameraSubject = hum end
     end
 end)
 
--- player table: refreshed every 2 seconds while it can be seen (scrolled out of the page or on another tab: skipped),
--- and at once when it comes into view
-do
-    local function refreshPlayerTable()
-        local rows = {}
-        local _, _, myRoot = getCharacter(LocalPlayer)
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr ~= LocalPlayer then
-                local _, hum, root = getCharacter(plr)
-                local dist = (myRoot and root) and floor((root.Position - myRoot.Position).Magnitude) or "-"
-                rows[#rows + 1] = { plr.Name, plr.Team and plr.Team.Name or "-", hum and floor(healthValue(hum)) or 0, dist }
-            end
-        end
-        pcall(function()
-            playerTable:SetItems(rows)
-        end)
-    end
-    local row = playerTable.Row
-    local function visible() return not row or Lib.Util.inView(row) end
-    if row then
-        hub.Cleanup[#hub.Cleanup + 1] = Lib.Util.watchInView(row, function(shown) if shown and hub.Running then refreshPlayerTable() end end)
-    end
-    task.spawn(function()
-        while hub.Running do
-            if visible() then refreshPlayerTable() end
-            task.wait(2)
-        end
-    end)
-end
 
 ----- Unload -----
 env.QustahShindoCore = {
@@ -2090,7 +2138,6 @@ env.QustahShindoCore = {
         pcall(hubStop)                                           -- loops, events, cleanups and the platform; hub.Running = false
         for _, o in pairs(Global.Obj) do Render.remove(o) end
         stopNoClip()
-        restoreWorld()
         spectate(nil)
         env.QustahShindoCore = nil
         pcall(function() Window:Destroy() end)
@@ -2114,6 +2161,7 @@ do
 		-- Mentor and Daily use separate keys so turning one off does not stop the other
 		PunchM = false, PunchD = false, TreeM = false, TreeD = false, Shoot = false, Deflect = false, MentorBoss = false,
 		MentorAuto = false, MentorTask = nil, Rush = false, Chi = false, DailyBoss = false,
+		Session = { Missions = 0, Bosses = 0, Ranks = 0, Seconds = 0 },     -- this run's totals (Auto Farm card)
 	}
 	local missionTasks = {
 		["[Objective: Push-Up Training]"] = "punch", ["[Objective: Tree-Jump Training]"] = "tree",
@@ -2124,9 +2172,66 @@ do
 		local title = m and m.Visible and m:FindFirstChild("title")
 		return title and missionTasks[title.Text] or nil
 	end
+	-- The mentor's own state, as the server reads it (workspace.sensei.MAINSCRIPT.missiontypes): statz.currentsensei is
+	-- your mentor (only it trains you); statz.senseifolder[<mentor>] holds the progress (100 = done for good) and
+	-- dailytrainings, which picks the next training: 0 push-ups, 1 tree jumps, 2 accuracy, 3 deflecting, 4 the sensei
+	-- fight; 5 = done until the next reset (the game says every 12 hours).
+	local trainingByCount = { [0] = "punch", [1] = "tree", [2] = "shoot", [3] = "deflect", [4] = "boss" }
+	local missionByObjective = { ["Push-Up Training"] = "punch", ["Tree-Jump Training"] = "tree",
+		["Accuracy Training"] = "shoot", ["Deflecting Training"] = "deflect" }
+	local function myMentor()
+		local st = statz()
+		local c = st and st:FindFirstChild("currentsensei")
+		return c and c.Value ~= "" and tostring(c.Value) or nil
+	end
+	-- next training of a mentor: task, trainings done today, progress; or nil and why ("maxed", "done", "none")
+	local function mentorNext(name)
+		local st = statz()
+		local folder = st and st:FindFirstChild("senseifolder")
+		local v = name and folder and folder:FindFirstChild(name)
+		if not v then return nil, "none" end
+		local progress = tonumber(v.Value) or 0
+		local today = tonumber(v:FindFirstChild("dailytrainings") and v.dailytrainings.Value) or 0
+		if progress >= 100 then return nil, "maxed", today, progress end
+		if today >= 5 then return nil, "done", today, progress end
+		return trainingByCount[today], nil, today, progress
+	end
+	-- the running mentor training: its task, the mission object, and whether it is still counting down to the start
+	local function mentorMission()
+		local mission = currentMission()
+		local objective = mission and mission:FindFirstChild("objective")
+		local task = objective and missionByObjective[objective.Value]
+		if not task then return nil end
+		local text = mission:FindFirstChild("text")
+		return task, mission, text ~= nil and tostring(text.Value):find("^Starting in") ~= nil
+	end
+	-- when today's five were done, per mentor (a file, so it is known after a teleport): the next reset is about 12 h later
+	local mentorDoneFile = "QustahShindoMentorDone.txt"
+	local mentorDoneAt = {}
+	pcall(function()
+		if isfile and readfile and isfile(mentorDoneFile) then
+			for name, t in readfile(mentorDoneFile):gmatch("([^\n=]+)=(%d+)") do mentorDoneAt[name] = tonumber(t) end
+		end
+	end)
+	local function noteMentorDone(name)
+		if mentorDoneAt[name] and os.time() - mentorDoneAt[name] < 12 * 3600 then return end
+		mentorDoneAt[name] = os.time()
+		pcall(function()
+			if not writefile then return end
+			local lines = {}
+			for n, t in pairs(mentorDoneAt) do lines[#lines + 1] = n .. "=" .. t end
+			writefile(mentorDoneFile, table.concat(lines, "\n"))
+		end)
+	end
+	local function resetLeft(name)
+		local at = mentorDoneAt[name]
+		if not at then return nil end
+		local left = at + 12 * 3600 - os.time()
+		return left > 0 and left or nil
+	end
 	function hub.MentorBusy()
 		return (hub.MentorPendingUntil or 0) > os.clock()
-			or (farm.MentorAuto and mentorTaskFromUI() ~= nil)
+			or (farm.MentorAuto and (mentorMission() ~= nil or mentorTaskFromUI() ~= nil))
 	end
 	local greenScroll = "http://www.roblox.com/asset/?id=5459241648"
 	if env.QustahShindoCore then env.QustahShindoCore.Farm, env.QustahShindoCore.Hub = farm, hub end   -- for tests
@@ -2297,7 +2402,13 @@ do
 		hub.FarmBusy = true
 		local ok, err = pcall(function()
 			local cur = currentMission()
-			if cur ~= lastMission then lastMission, progressAt, lastAmount, cancelAt = cur, os.clock(), nil, nil end
+			if cur ~= lastMission then
+				if lastMission and not cur and not cancelAt then           -- finished, not cancelled
+					farm.Session.Missions = farm.Session.Missions + 1
+					Window:Count("Missions")
+				end
+				lastMission, progressAt, lastAmount, cancelAt = cur, os.clock(), nil, nil
+			end
 			if cur then
 				local _, objective = missionInfo(cur)
 				if objective and objective ~= "Mission" then          -- a mission type the farm cannot do
@@ -2308,6 +2419,10 @@ do
 			end
 			if inMission() and checkStuck(cur) then leaveSafe() return end
 			if inMission() then killMissionMobs(farmAlive) return end
+			if bossGiver and bossKilled then
+				farm.Session.Bosses = farm.Session.Bosses + 1
+				Window:Count("Bosses")
+			end
 			bossGiver, bossKilled = nil, false                       -- mission finished
 			if farm.Boss and acceptFrom(bossGivers(), (farm.BossSpecific and #farm.BossSel > 0 and farm.BossSel) or "Random", function() return hub.Running and farm.Boss end) then
 				return
@@ -2328,23 +2443,56 @@ do
 
 	-- Like DogeHub's "Quests" page: Auto Farm · Configurations · Boss Farm Settings
 	local autoFarmCard = QuestPage:Card({ Title = "Auto Farm", Icon = "scroll-text" })
-	local function farmToggle(card, title, key)
-		card:Toggle({ Title = title, Flag = "farm_" .. key:lower(), Default = false, Callback = function(on)
+	local function farmToggle(card, title, key, desc)
+		card:Toggle({ Title = title, Desc = desc, Flag = "farm_" .. key:lower(), Default = false, Callback = function(on)
 			if on ~= farm[key] then if on then platformOn() else platformOff() end end
 			farm[key] = on
 		end })
 	end
-	farmToggle(autoFarmCard, "Green Scroll Farm", "Scroll")
-	farmToggle(autoFarmCard, "Boss Farm", "Boss")
+	farmToggle(autoFarmCard, "Green Scroll Farm", "Scroll", "Takes scroll quests nd does em")
+	farmToggle(autoFarmCard, "Boss Farm", "Boss", "Fights bosses when they're ready")
 	-- (auto rank stops once your spins reach this; the amount sits on the same line)
-	autoFarmCard:Toggle({ Title = "Stop at spins", Flag = "rank_stop", Default = false, Callback = function(v) farm.RankStop = v end,
+	autoFarmCard:Toggle({ Title = "Stop at spins", Desc = "Stops auto rank at this many spins", Flag = "rank_stop", Default = false, Callback = function(v) farm.RankStop = v end,
 		Slider = { Flag = "rank_stopat", Min = 50, Max = 1000, Step = 10, Default = 500, Callback = function(v) farm.RankStopAt = v end } })
+	autoFarmCard:Spacer(6)
+	local session = autoFarmCard:Metrics({ Items = { "Missions", "Bosses", "Ranks", "Farm time" } })
+	-- a rank-up (or a prestige at MAX) shows as the level going back down from 1000
+	local lastLevel, sessionTick = nil, os.clock()
+	loop("Farm session", 1, function()
+		local now = os.clock()
+		if farmAlive() then farm.Session.Seconds = farm.Session.Seconds + (now - sessionTick) end
+		sessionTick = now
+		local s = statz()
+		local lvl = s and s:FindFirstChild("lvl") and s.lvl:FindFirstChild("lvl")
+		local level = lvl and tonumber(lvl.Value)
+		if level and lastLevel and lastLevel >= 1000 and level < lastLevel then
+			farm.Session.Ranks = farm.Session.Ranks + 1
+			Window:Count("Rank-ups")
+		end
+		lastLevel = level or lastLevel
+		local t = math.floor(farm.Session.Seconds)
+		session:Set("Missions", farm.Session.Missions)
+		session:Set("Bosses", farm.Session.Bosses)
+		session:Set("Ranks", farm.Session.Ranks)
+		session:Set("Farm time", string.format("%d:%02d", math.floor(t / 3600), math.floor(t % 3600 / 60)))
+	end)
+	liveStatus(autoFarmCard, "Auto Farm", function()
+		if not (farm.Scroll or farm.Boss or farm.DailyBoss) then return nil end
+		if placeType ~= "map" then return "Not on a map", "warning" end
+		if hub.MentorBusy() then return "Paused · mentor", "warning" end
+		if inMission() then
+			if bossGiver then return bossKilled and "Boss down" or "Boss fight", "success" end
+			return "In mission", "success"
+		end
+		if farm.Scroll then return "Taking a quest", "success" end
+		return "Waiting for a boss", "warning"
+	end, { Tab = "Farm" })
 
-	local Conf = QuestPage:Card({ Title = "Configurations", Icon = "sliders-horizontal", Side = "Right" })
-	Conf:Toggle({ Title = "Legacy Farm Mode", Flag = "farm_legacy", Default = true, Callback = function(v)
+	local Conf = QuestPage:Card({ Title = "Configurations", Icon = "hammer-wrench", Side = "Right" })
+	Conf:Toggle({ Title = "Legacy Farm Mode", Desc = "M1 + E, stays close", Flag = "farm_legacy", Default = true, Callback = function(v)
 		Attack.Mode = v and "Legacy (M1 + E)" or "Jutsu (E)"
 	end })
-	Conf:Toggle({ Title = "NPC Kill Aura", Flag = "farm_aura", Default = false, Callback = function(v) hub.FarmAura = v end })
+	Conf:Toggle({ Title = "NPC Kill Aura", Desc = "Hits every npc near u", Flag = "farm_aura", Default = false, Callback = function(v) hub.FarmAura = v end })
 
 	-- Selection: Random (whichever boss is ready) or Specific (only the ticked ones; the list shows only then;
 	-- with nothing ticked it works like Random)
@@ -2407,10 +2555,46 @@ do
 	end
 	hubConnect(workspace.ChildAdded, watchBossFolder)
 
-	local Rank = QuestPage:Card({ Title = "Auto rank", Icon = "crown", Side = "Right" })
-	Rank:Toggle({ Title = "Auto rank", Desc = "Ranks up at level 1000", Flag = "rank_on", Default = false, Callback = function(v) farm.AutoRank = v end })
-	Rank:Toggle({ Title = "Rank up after MAX", Flag = "rank_max", Default = false, Callback = function(v) farm.RankAfterMax = v end })
-	Rank:Toggle({ Title = "Use RELL coins", Flag = "rank_rc", Default = false, Callback = function(v) farm.RankRC = v end })
+	-- Progression: auto rank and auto stats in one card (Rank / Stats), the level as a bar
+	local progression = QuestPage:Card({ Title = "Progression", Icon = "trophy", Side = "Right" })
+	local growTabs = progression:Tabs({ "Rank", "Stats" })
+	local levelBar = growTabs.Rank:Progress({ Title = "Level", Value = 0, Max = 1000 })
+	growTabs.Rank:Toggle({ Title = "Auto rank", Desc = "Ranks up at lvl 1000", Flag = "rank_on", Default = false, Callback = function(v) farm.AutoRank = v end })
+	growTabs.Rank:Toggle({ Title = "Rank up after MAX", Desc = "Prestiges once ur rank is maxed", Flag = "rank_max", Default = false,
+		Callback = function(v) farm.RankAfterMax = v end })
+	growTabs.Rank:Toggle({ Title = "Use RELL coins", Desc = "Spends RELL coins on da prestige", Flag = "rank_rc", Default = false,
+		Callback = function(v) farm.RankRC = v end })
+	growTabs.Stats:Dropdown({ Title = "Stats", Flag = "farm_stats", Multi = true, Items = { "chakra", "ninjutsu", "taijutsu", "health" }, Default = {},
+		Callback = function(list) farm.Stats = type(list) == "table" and list or {} end })
+	local pointsInfo = growTabs.Stats:Info({ Title = "Points", Value = "-" })
+	local function statPoints()
+		local s = statz()
+		local pts = s and s:FindFirstChild("mastery") and s.mastery:FindFirstChild("points")
+		return pts and tonumber(pts.Value) or nil
+	end
+	local function level()
+		local s = statz()
+		local lvl = s and s:FindFirstChild("lvl") and s.lvl:FindFirstChild("lvl")
+		return lvl and tonumber(lvl.Value) or nil
+	end
+	loop("Progression", 1, whenVisible(progression.frame, function()
+		levelBar:Set(math.min(level() or 0, 1000))
+		local points = statPoints()
+		pointsInfo:Set(points and tostring(points) or "-")
+	end))
+	liveStatus(progression, "Progression", function()
+		local lvl = level()
+		if farm.AutoRank then
+			if not lvl then return "No stats", "warning" end
+			return "Lv " .. lvl .. " / 1000", "success"
+		end
+		if #farm.Stats > 0 then
+			local points = statPoints() or 0
+			if points > 0 then return points .. " points", "success" end
+			return "No points", "warning"
+		end
+		return nil
+	end)
 	loop("Auto rank", 0.3, function()
 		local s = statz()
 		if not (farm.AutoRank and s) then return end
@@ -2434,9 +2618,6 @@ do
 		end
 	end)
 
-	local Stats = QuestPage:Card({ Title = "Auto stats", Icon = "gauge", Side = "Right" })
-	Stats:Dropdown({ Title = "Stats", Flag = "farm_stats", Multi = true, Items = { "chakra", "ninjutsu", "taijutsu", "health" }, Default = {},
-		Callback = function(list) farm.Stats = type(list) == "table" and list or {} end })
 	loop("Auto stats", 0.25, function()
 		if #farm.Stats == 0 then return end
 		local s = statz()
@@ -2452,13 +2633,19 @@ do
 	----- Mentor -----
 	local mentors = { "Narumaki", "Jiso Seishin", "Shindai Akuma", "Ryuji Kenichi", "Bruce Kenichi" }
 	local mentorCard = MentorPage:Card({ Title = "Mentor", Icon = "graduation-cap" })
-	mentorCard:Button({ Title = "Go to mentor", Icon = "map-pin", Style = "Primary", Callback = function()
+	local mentorTabs = mentorCard:Tabs({ "Auto", "Tasks" })
+	mentorTabs.Auto:Button({ Title = "Go to mentor", Icon = "map-pin", Style = "Primary", Callback = function()
 		local sensei = workspace:FindFirstChild("sensei")
 		if sensei and sensei:FindFirstChild("missions") then
-			for _, name in ipairs(mentors) do
+			-- your own mentor first (only it trains you), else the one on this map
+			local mine = myMentor()
+			local order = { mine }
+			for _, name in ipairs(mentors) do if name ~= mine then order[#order + 1] = name end end
+			for _, name in ipairs(order) do
 				local g = sensei.missions:FindFirstChild(name)
 				if g then talkTo(g) return notify("Mentor", name .. " talked to", "graduation-cap") end
 			end
+			if mine then return notify("Mentor", mine .. " is not on this map", "triangle-alert", "warning") end
 		end
 		local ken = workspace:FindFirstChild("Ken Mentor")
 		if ken and ken:FindFirstChild("HumanoidRootPart") then
@@ -2469,52 +2656,91 @@ do
 	end })
 	-- Auto mentor: takes a mission from this map's mentor when none is running and does it by its title (the five
 	-- trainings below). The fifth (boss) runs on the boss map without the menu; see "Mentor boss (headless)" at the top.
-	mentorCard:Toggle({ Title = "Auto mentor", Flag = "mt_auto", Default = false, Callback = function(v)
+	mentorTabs.Auto:Toggle({ Title = "Auto mentor", Desc = "Takes da mentor missions nd does em", Flag = "mt_auto", Default = false, Callback = function(v)
 		farm.MentorAuto = v
 		if not v then farm.MentorTask, hub.MentorPendingUntil = nil, nil end
 		pcall(function()
 			if v then writefile(mentorAutoFile, "1") queueHub() elseif isfile(mentorAutoFile) then delfile(mentorAutoFile) end
 		end)
 	end })
-	mentorCard:Divider({ Title = "Tasks" })
-	mentorCard:Toggle({ Title = "Push-ups", Flag = "mt_punch", Default = false, Callback = function(v) farm.PunchM = v end })
-	mentorCard:Toggle({ Title = "Tree jumps", Flag = "mt_tree", Default = false, Callback = function(v) farm.TreeM = v end })
-	mentorCard:Toggle({ Title = "Accuracy", Flag = "mt_shoot", Default = false, Callback = function(v) farm.Shoot = v end })
-	mentorCard:Toggle({ Title = "Deflecting", Flag = "mt_deflect", Default = false, Callback = function(v) farm.Deflect = v end })
-	mentorCard:Toggle({ Title = "Boss", Flag = "mt_boss", Default = false, Callback = function(v) farm.MentorBoss = v end })
-	mentorCard:Button({ Title = "Kenjutsu training", Icon = "sword", Callback = function() fire("trainkenmaster") end })
+	mentorTabs.Auto:Button({ Title = "Kenjutsu training", Icon = "sword", Callback = function() fire("trainkenmaster") end })
+	-- one training by hand (Auto mentor picks them by itself)
+	mentorTabs.Tasks:Toggle({ Title = "Push-ups", Desc = "Does push-ups", Flag = "mt_punch", Default = false, Callback = function(v) farm.PunchM = v end })
+	mentorTabs.Tasks:Toggle({ Title = "Tree jumps", Desc = "Jumps da trees", Flag = "mt_tree", Default = false, Callback = function(v) farm.TreeM = v end })
+	mentorTabs.Tasks:Toggle({ Title = "Accuracy", Desc = "Throws at da kunai targets", Flag = "mt_shoot", Default = false, Callback = function(v) farm.Shoot = v end })
+	mentorTabs.Tasks:Toggle({ Title = "Deflecting", Desc = "Faces da kunai to block em", Flag = "mt_deflect", Default = false, Callback = function(v) farm.Deflect = v end })
+	mentorTabs.Tasks:Toggle({ Title = "Boss", Desc = "On da boss map", Flag = "mt_boss", Default = false, Callback = function(v) farm.MentorBoss = v end })
+	local taskNames = { punch = "Push-ups", tree = "Tree jumps", shoot = "Accuracy", deflect = "Deflecting", boss = "Boss" }
+	local function clock(seconds) return string.format("%d:%02d", math.floor(seconds / 3600), math.floor(seconds % 3600 / 60)) end
+	liveStatus(mentorCard, "Mentor", function()
+		if not (farm.MentorAuto or farm.PunchM or farm.TreeM or farm.Shoot or farm.Deflect or farm.MentorBoss) then return nil end
+		local running, _, starting = mentorMission()
+		if running and starting then return taskNames[running] .. " soon", "accent" end
+		local current = farm.MentorTask or running or mentorTaskFromUI()
+		if current then return taskNames[current] or tostring(current), "success" end
+		if (hub.MentorPendingUntil or 0) > os.clock() then return "Taking a mission", "success" end
+		if farm.MentorAuto then
+			local mine = myMentor()
+			local nextTask, why, today = mentorNext(mine)
+			if why == "maxed" then return "Mentor maxed", "muted" end
+			if why == "done" then
+				local left = resetLeft(mine)
+				return "Done today" .. (left and (" · ~" .. clock(left)) or ""), "muted"
+			end
+			if hub.MentorElsewhere then return "Mentor on another map", "warning" end
+			if nextTask then return "Next: " .. taskNames[nextTask] .. " (" .. (today + 1) .. "/5)", "warning" end
+		end
+		return "Waiting for a mission", "warning"
+	end, { Tab = "Farm" })
 
 	-- Progress: read from statz.senseifolder (trainings done per mentor, today's count, completed) and the
 	-- running mission's amount / maxamount when the game gives one
 	local progressCard = MentorPage:Card({ Title = "Progress", Icon = "activity", Side = "Right" })
+	local missionNote = ""                                       -- time left, or "Starting in 7s" (under the bar)
 	local mentorNow = progressCard:Info({ Title = "Current mentor", Value = "-" })
 	local missionActive = false
 	local missionBar = progressCard:Progress({ Title = "Current mission", Value = 0, Max = 1,
-		Format = function(value, maxValue) return missionActive and (tostring(value) .. " / " .. tostring(maxValue)) or "No mission" end })
+		Format = function(value, maxValue)
+			if not missionActive then return "No mission" end
+			return tostring(value) .. " / " .. tostring(maxValue) .. (missionNote ~= "" and (" · " .. missionNote) or "")
+		end })
 	local mentorRows = {}
-	for _, name in ipairs(mentors) do mentorRows[name] = progressCard:Info({ Title = name, Value = "-" }) end
+	for _, name in ipairs(mentors) do mentorRows[name] = progressCard:Info({ Title = name, Value = "-", Dot = "muted" }) end
+	local todayHead = progressCard:HeaderText({ Text = "" })
+	-- the running training: min / max (the server's count), time left in s, and its "Starting in" text while it counts down
 	local function missionAmounts()
-		local cm = LocalPlayer:FindFirstChild("currentmission")
-		local mission = cm and cm.Value
-		local amount = mission and mission:FindFirstChild("amount")
-		local maxAmount = mission and mission:FindFirstChild("maxamount")
-		if amount and maxAmount and tonumber(maxAmount.Value) and maxAmount.Value > 0 then return tonumber(amount.Value) or 0, maxAmount.Value end
+		local task, mission, starting = mentorMission()
+		if not task then return nil end
+		local function num(n) local o = mission:FindFirstChild(n) return o and tonumber(o.Value) end
+		local amount, maxAmount, timeLeft = num("min") or 0, num("max") or 0, num("time")
+		if maxAmount <= 0 then return nil end
+		local text = mission:FindFirstChild("text")
+		missionNote = starting and tostring(text.Value) or (timeLeft and string.format("%d:%02d left", math.floor(timeLeft / 60), timeLeft % 60) or "")
+		return amount, maxAmount
 	end
 	loop("Mentor progress", 1, whenVisible(progressCard.frame, function()
 		local st = statz()
 		local folder = st and st:FindFirstChild("senseifolder")
 		local current = st and st:FindFirstChild("currentsensei")
 		mentorNow:Set(current and current.Value ~= "" and tostring(current.Value) or "None")
+		local todayTotal = 0
 		for name, row in pairs(mentorRows) do
 			local v = folder and folder:FindFirstChild(name)
 			if v then
 				local done = v:FindFirstChild("completed")
-				local today = v:FindFirstChild("dailytrainings")
-				row:Set((done and done.Value) and "Completed" or string.format("%s done · %s today", tostring(v.Value), tostring(today and today.Value or 0)))
+				local today = tonumber(v:FindFirstChild("dailytrainings") and v.dailytrainings.Value) or 0
+				todayTotal = todayTotal + today
+				local maxed = (done and done.Value) or (tonumber(v.Value) or 0) >= 100
+				if today >= 5 then noteMentorDone(name) end
+				local left = today >= 5 and resetLeft(name)
+				row:Set(maxed and "Completed" or string.format("%s/100 · %d/5 today%s", tostring(v.Value), today, left and (" · ~" .. clock(left)) or ""))
+				row:SetDot(maxed and "success" or (today > 0 and "accent" or "muted"))
 			else
 				row:Set("-")
+				row:SetDot("muted")
 			end
 		end
+		todayHead:Set(folder and ("Today " .. todayTotal) or "")
 		local amount, maxAmount = missionAmounts()
 		missionActive = amount ~= nil
 		if amount then
@@ -2555,23 +2781,41 @@ do
 	loop("Auto mentor", 0.25, function()
 		if not farm.MentorAuto then return end
 		if placeType == "bossbattle" then farm.MentorTask = "boss" return end
+		-- a training running: its task from the mission itself (nothing done while it counts down to the start)
+		local running, _, starting = mentorMission()
+		if running then
+			farm.MentorTask = not starting and running or nil
+			return
+		end
 		local m = missionUI()
-		if m and m.Visible then
+		if m and m.Visible and mentorTaskFromUI() then
 			farm.MentorTask = mentorTaskFromUI()
 			return
 		end
 		farm.MentorTask = nil
 		if hub.FarmBusy or hub.ScrollBusy or inMission() then return end
-		if os.clock() - lastTalk < 1.5 then return end              -- no mission: ask this map's mentor for one
-		lastTalk = os.clock()
-		for _, name in ipairs(mentors) do
-			local g = mentorGiver(name)
-			if g then
-				leaveSafe()
-				hub.MentorPendingUntil = os.clock() + 1.5
-				talkTo(g)
-				return
+		-- no training: ask your mentor for the next one, unless today's five are done or the mentor is maxed
+		local mine = myMentor()
+		local _, why, today = mentorNext(mine)
+		if why == "maxed" then return end
+		if why == "done" then noteMentorDone(mine) return end
+		local g = mine and mentorGiver(mine)
+		if not g and not mine then                                  -- no mentor yet: this map's one
+			for _, name in ipairs(mentors) do
+				g = mentorGiver(name)
+				if g then break end
 			end
+		end
+		hub.MentorElsewhere = mine ~= nil and g == nil
+		if not g then return end
+		if os.clock() - lastTalk < 3 then return end
+		lastTalk = os.clock()
+		leaveSafe()
+		hub.MentorPendingUntil = os.clock() + 3
+		talkTo(g)
+		if today == 4 and os.clock() - (hub.MentorFightNote or -60) > 60 then
+			hub.MentorFightNote = os.clock()
+			notify("Mentor", "Sensei fight (5/5): the game takes u there", "graduation-cap")
 		end
 	end)
 	loop("Mentor", 0.05, function()
@@ -2623,21 +2867,21 @@ do
 		end
 		notify("Missions", "Requested daily and main mission rewards", "gift")
 	end })
-	autoDailyCard:Toggle({ Title = "M1", Flag = "dl_m1", Default = false, Callback = function(v) farm.PunchD = v end })
-	autoDailyCard:Toggle({ Title = "Rush", Flag = "dl_rush", Default = false, Callback = function(v) farm.Rush = v end })
-	autoDailyCard:Toggle({ Title = "Chi charge", Flag = "dl_chi", Default = false, Callback = function(v) farm.Chi = v end })
-	autoDailyCard:Toggle({ Title = "Tree jumps", Flag = "dl_tree", Default = false, Callback = function(v) farm.TreeD = v end })
-	autoDailyCard:Toggle({ Title = "Daily boss quests", Flag = "dl_boss", Default = false, Callback = function(v)
+	autoDailyCard:Toggle({ Title = "M1", Desc = "Punches for da M1 daily", Flag = "dl_m1", Default = false, Callback = function(v) farm.PunchD = v end })
+	autoDailyCard:Toggle({ Title = "Rush", Desc = "Rushes for da rush daily", Flag = "dl_rush", Default = false, Callback = function(v) farm.Rush = v end })
+	autoDailyCard:Toggle({ Title = "Chi charge", Desc = "Charges chi for da daily", Flag = "dl_chi", Default = false, Callback = function(v) farm.Chi = v end })
+	autoDailyCard:Toggle({ Title = "Tree jumps", Desc = "Jumps for da tree daily", Flag = "dl_tree", Default = false, Callback = function(v) farm.TreeD = v end })
+	autoDailyCard:Toggle({ Title = "Daily boss quests", Desc = "Fights da daily bosses", Flag = "dl_boss", Default = false, Callback = function(v)
 		if v ~= farm.DailyBoss then if v then platformOn() else platformOff() end end   -- platform, as in boss farm
 		farm.DailyBoss = v
 	end })
 	-- Schedule: starts the dailies on a new day, claims each one when it is done (and stops its toggle), tells you when
 	-- all are done. A new day is noticed when a daily's progress goes back down (the game's daily reset).
-	local scheduleCard = DailyPage:Card({ Title = "Schedule", Icon = "clock", Side = "Right" })
+	local scheduleCard = DailyPage:Card({ Title = "Schedule", Icon = "clock", Side = "Left" })
 	local schedule = { Start = false, Claim = true, Notify = false }
-	scheduleCard:Toggle({ Title = "Start at reset", Desc = "Begins the dailies right after the reset", Flag = "dl_start", Default = false, Callback = function(v) schedule.Start = v end })
-	scheduleCard:Toggle({ Title = "Claim when done", Desc = "Claims a finished daily and turns it off", Flag = "dl_claim", Default = true, Callback = function(v) schedule.Claim = v end })
-	scheduleCard:Toggle({ Title = "Notify when all done", Flag = "dl_notify", Default = false, Callback = function(v) schedule.Notify = v end })
+	scheduleCard:Toggle({ Title = "Start at reset", Desc = "Starts da dailies right after reset", Flag = "dl_start", Default = false, Callback = function(v) schedule.Start = v end })
+	scheduleCard:Toggle({ Title = "Claim when done", Desc = "Claims a done daily nd turns it off", Flag = "dl_claim", Default = true, Callback = function(v) schedule.Claim = v end })
+	scheduleCard:Toggle({ Title = "Notify when all done", Desc = "A toast when they're all done", Flag = "dl_notify", Default = false, Callback = function(v) schedule.Notify = v end })
 	-- Next reset: a countdown to 00:00 UTC (Roblox's day) until the game's own reset has been seen once; from then on
 	-- to that time of day (kept in a file, so it is known on the next run too)
 	local nextReset = scheduleCard:Info({ Title = "Next reset", Value = "-" })
@@ -2656,7 +2900,13 @@ do
 	-- daily quest type -> Auto daily toggle
 	local dailyFlags = { punch = "dl_m1", rush = "dl_rush", chakra = "dl_chi", treejump = "dl_tree", fightboss = "dl_boss" }
 	local dailyState = { dl_m1 = "PunchD", dl_rush = "Rush", dl_chi = "Chi", dl_tree = "TreeD", dl_boss = "DailyBoss" }   -- flag -> farm field
+	-- Daily Tracker: a bar per daily the game gave you (green once it is done)
+	local trackerCard = DailyPage:Card({ Title = "Daily Tracker", Icon = "list-checks", Side = "Right" })
+	local trackerHead = trackerCard:HeaderText({ Text = "" })
+	local dailyLabels = { punch = "M1", rush = "Rush", chakra = "Chi charge", treejump = "Tree jumps", fightboss = "Boss quest" }
+	local dailyBars = {}
 	local lastAmount, allDoneSaid = {}, false
+	local dailyDone, dailyTotal = 0, 0                          -- every daily on the list (Auto daily status)
 	local claimAt = setmetatable({}, { __mode = "k" })
 	loop("Daily schedule", 2, function()
 		local st = statz()
@@ -2666,6 +2916,8 @@ do
 		for i = 1, 14 do
 			local q = m:FindFirstChild("dailyquest" .. i)
 			local flag = q and q:IsA("ValueBase") and dailyFlags[tostring(q.Value)]
+			local bar = dailyBars[i]
+			if bar then bar:SetVisible(flag ~= nil and flag ~= false) end
 			if flag then
 				local amount, maxAmount, claimed = q:FindFirstChild("amount"), q:FindFirstChild("maxamount"), q:FindFirstChild("claim")
 				local a = amount and amount:IsA("ValueBase") and tonumber(amount.Value)
@@ -2674,6 +2926,16 @@ do
 				if a ~= nil and mx and mx > 0 then
 					if previous and previous.flag == flag and a < previous.amount then reset = true end
 					lastAmount[i] = { flag = flag, amount = a }
+				end
+				if a ~= nil and mx and mx > 0 then
+					if not bar then                                    -- (a bar once the game gives its numbers)
+						bar = trackerCard:Progress({ Title = dailyLabels[tostring(q.Value)], Value = 0, Max = mx })
+						dailyBars[i] = bar
+					end
+					bar:SetTitle(dailyLabels[tostring(q.Value)])
+					bar:SetMax(mx)
+					bar:Set(math.min(a, mx))
+					bar:SetColor(a >= mx and "success" or nil)
 				end
 				local group = groups[flag]
 				if not group then group = { total = 0, done = 0 } groups[flag] = group end
@@ -2704,6 +2966,10 @@ do
 			end
 		end
 		local tracked, done = 0, 0
+		dailyDone, dailyTotal = 0, 0
+		for _, group in pairs(groups) do dailyDone, dailyTotal = dailyDone + group.done, dailyTotal + group.total end
+		trackerHead:Set(dailyTotal > 0 and string.format("%d / %d done", dailyDone, dailyTotal) or "")
+		trackerHead:SetColor(dailyTotal > 0 and dailyDone >= dailyTotal and "success" or "muted")
 		for flag, group in pairs(groups) do
 			local running = farm[dailyState[flag]] == true
 			if running or group.done == group.total then
@@ -2718,6 +2984,13 @@ do
 		end
 	end)
 
+	liveStatus(autoDailyCard, "Daily", function()
+		local running = 0
+		for _, field in pairs(dailyState) do if farm[field] then running = running + 1 end end
+		local all = dailyTotal > 0 and dailyDone >= dailyTotal
+		if running == 0 then return all and "All done" or nil end
+		return string.format("%d / %d done", dailyDone, dailyTotal), "success"
+	end, { Tab = "Farm" })
 	loop("Daily", 0.05, function()
 		if hub.FarmBusy or hub.ScrollBusy then return end
 		if farm.Rush then combat("rushw") end
@@ -2961,7 +3234,7 @@ if Tabs.Spin then                                                 -- main menu o
 			c:Dropdown({ Title = "Slots", Flag = onFlag .. "_slots", Multi = true, Items = slotItems, Default = infSpin[slotKey],
 				Callback = function(list) infSpin[slotKey] = list persist() end })
 		end
-		c:Toggle({ Title = "Start spinning", Flag = onFlag, Default = infSpin.On[onKey], Callback = function(on)
+		c:Toggle({ Title = "Start spinning", Desc = "Spins till u get what u picked", Flag = onFlag, Default = infSpin.On[onKey], Callback = function(on)
 			if on and (env.RELL_RUNNING or env.RELLOpening) then
 				task.defer(function() Window:SetFlag(onFlag, false) end)
 				return notify("Inf Spin", "Stop Auto Spin RELL first", "triangle-alert", "warning")
@@ -2978,11 +3251,20 @@ if Tabs.Spin then                                                 -- main menu o
 	local ddR = category(InfPage, "Right", "Race", "user-round", "Races", raceList, nil, nil, "is_race_on", "Race", "Costs RELL Coins, not reset")
 
 	local Set = InfPage:Card({ Title = "Settings", Icon = "settings-2", Wide = "Bottom" })
-	Set:Slider({ Title = "Reset when spins reach", Desc = "Rolls back the save and rejoins when spins drop to this", Flag = "is_reset", Min = 0, Max = 100,
+	liveStatus(Set, "Inf Spin", function()
+		local active = {}
+		for _, key in ipairs({ "Element", "Bloodline", "Kenjutsu", "Race" }) do
+			if infSpin.On[key] then active[#active + 1] = key end
+		end
+		if #active == 0 then return nil end
+		if env.RELL_RUNNING or env.RELLOpening then return "Paused · RELL", "warning" end
+		return "Spinning " .. table.concat(active, ", "), "success"
+	end, { Tab = "Spin" })
+	Set:Slider({ Title = "Reset when spins reach", Desc = "Rolls back da save nd rejoins at this many spins", Flag = "is_reset", Min = 0, Max = 100,
 		Default = infSpin.ResetAt, Callback = function(v) infSpin.ResetAt = v persist(true) end })
 	Set:Slider({ Title = "Spin delay", Flag = "is_delay", Min = 0.1, Max = 2, Step = 0.05, Default = infSpin.Delay, Suffix = " s",
 		Callback = function(v) infSpin.Delay = v persist(true) end })
-	Set:Toggle({ Title = "Save when done", Desc = "Saves and goes to My Home when you get what you want", Flag = "is_autosave", Default = infSpin.AutoSave,
+	Set:Toggle({ Title = "Save when done", Desc = "Saves nd goes home when u get it", Flag = "is_autosave", Default = infSpin.AutoSave,
 		Callback = function(v) infSpin.AutoSave = v persist() end })
 	local row = Set:Row()
 	row:Button({ Title = "Refresh lists", Icon = "refresh-cw", Callback = function()
@@ -3057,14 +3339,14 @@ if Tabs.Spin then                                                 -- main menu o
 		env.RELL_BOOT_CANCEL = true
 		if env.RELLStop then env.RELLStop() end
 	end
-	local RellCard = RellPage:Card({ Title = "Auto Spin RELL", Icon = "frog", Desc = "Spins bloodlines until you get RELL" })
+	local RellCard = RellPage:Card({ Title = "Auto Spin RELL", Icon = "frog", Desc = "Spins bloodlines till u get RELL" })
 	-- Open and Stop side by side; Stop has a red record dot
 	local rellRow = RellCard:Row({ Widths = { 2, 1 } })
 	rellRow:Button({ Title = "Open Auto Spin RELL", Style = "Primary", Callback = function()
 		if placeType ~= "menu" then
 			return notify("Auto Spin RELL", "Only works in the main menu (now: " .. placeName() .. ")", "triangle-alert", "warning")
 		end
-		if openRell() then Window:SetModule("Auto Spin RELL", "On", nil, { Icon = "frog", Tab = "Spin" }) end
+		if openRell() then Window:SetModule("Auto Spin RELL", "On", nil, { Tab = "Spin" }) end
 	end })
 	rellRow:Button({ Title = "Stop", Icon = "record", Style = "Danger", Callback = function()
 		env.RELL_BOOT_CANCEL = true
@@ -3072,12 +3354,17 @@ if Tabs.Spin then                                                 -- main menu o
 		queuePermission(rellStopFile, false)
 		local g = LocalPlayer.PlayerGui:FindFirstChild("QustahRELL")
 		if g then g:Destroy() end
-		Window:SetModule("Auto Spin RELL", "Off", nil, { Icon = "frog", Tab = "Spin" })
+		Window:SetModule("Auto Spin RELL", "Off", nil, { Tab = "Spin" })
 		notify("Auto Spin RELL", "Stopped, won't run on the next rejoin", "circle-stop")
 	end })
+	liveStatus(RellCard, "Auto Spin RELL", function()
+		if env.RELL_RUNNING then return "Spinning", "success" end
+		if env.RELLOpening then return "Opening", "warning" end
+		return nil
+	end)
 	RellCard:Slider({ Title = "Spin delay", Flag = "rell_delay", Min = 0.3, Max = 3, Step = 0.1, Default = 1, Suffix = " s",
 		Callback = function(v) env.RELL_DELAY = v end })
-	RellCard:Toggle({ Title = "Re-run after rejoin", Desc = "Continues automatically with queue_on_teleport", Flag = "rell_queue", Default = true,
+	RellCard:Toggle({ Title = "Re-run after rejoin", Desc = "Keeps goin after a rejoin", Flag = "rell_queue", Default = true,
 		Callback = function(on)
 			env.RELL_NOQUEUE = not on
 			queuePermission(rellStopFile, on and env.RELL_RUNNING == true)
@@ -3105,7 +3392,7 @@ if Tabs.Spin then                                                 -- main menu o
 		slotInfo:Set(join(s, "kg"))
 		elemInfo:Set(join(s, "element"))
 	end))
-	Window:SetModule("Auto Spin RELL", env.RELL_RUNNING and "On" or "Off", nil, { Icon = "frog", Tab = "Spin" })
+	Window:SetModule("Auto Spin RELL", env.RELL_RUNNING and "On" or "Off", nil, { Tab = "Spin" })
 end
 
 ----- Player: Shindo -----
@@ -3117,8 +3404,8 @@ do
 	local Game = playerTab:Card({ Title = "Player", Icon = "user", Side = "Left" })
 	local PlayerCard = Game
 	Game = PlayerCard:Section({ Title = "Defense", Opened = true })
-	Game:Toggle({ Title = "Disable in combat", Desc = "Teleport / leave even while in combat", Flag = "sh_nocombat", Default = false, Callback = function(v) shindo.NoCombat = v end })
-	Game:Toggle({ Title = "Immortal", Desc = "Get up instantly when knocked down (no knockdown)", Flag = "sh_immortal", Default = false,
+	Game:Toggle({ Title = "Disable in combat", Desc = "Lets u tp / leave mid fight", Flag = "sh_nocombat", Default = false, Callback = function(v) shindo.NoCombat = v end })
+	Game:Toggle({ Title = "Immortal", Desc = "Gets up right away when knocked", Flag = "sh_immortal", Default = false,
 		Callback = function(v) shindo.Immortal = v end })
 	hubConnect(RunService.Heartbeat, function()
 		if not shindo.Immortal then return end
@@ -3150,7 +3437,7 @@ do
 		end
 	end
 	hub.Cleanup[#hub.Cleanup + 1] = restoreBlocks
-	Game:Toggle({ Title = "Unbreakable blocks", Desc = "Block can't be broken", Flag = "sh_unbreak", Default = false, Callback = function(v)
+	Game:Toggle({ Title = "Unbreakable blocks", Desc = "Ur block can't be broken", Flag = "sh_unbreak", Default = false, Callback = function(v)
 		shindo.Unbreak = v
 		if v then applyBlocks(character()) else restoreBlocks() end
 	end })
@@ -3164,9 +3451,9 @@ do
 	end)
 
 	local Aura = PlayerCard:Section({ Title = "Utility", Opened = true })
-	Aura:Toggle({ Title = "NPC Kill Aura", Flag = "sh_aura", Default = false, Callback = function(v) shindo.Aura = v end })
+	Aura:Toggle({ Title = "NPC Kill Aura", Desc = "Hits every npc near u", Flag = "sh_aura", Default = false, Callback = function(v) shindo.Aura = v end })
 	-- Spam E: presses and releases E every frame (chakra charge / interact spam while farming)
-	Aura:Toggle({ Title = "Spam E", Flag = "sh_spame", Default = false, Callback = function(v) shindo.SpamE = v end })
+	Aura:Toggle({ Title = "Spam E", Desc = "Presses E every frame", Flag = "sh_spame", Default = false, Callback = function(v) shindo.SpamE = v end })
 	hubConnect(RunService.Stepped, function()
 		if not (hub.Running and shindo.SpamE) then return end
 		combat("key", "e")
@@ -3218,8 +3505,8 @@ do
 	end)
 
 	local Scroll = Aura
-	Scroll:Toggle({ Title = "Scroll snipe", Desc = "Grabs scrolls that spawn on the map", Flag = "sh_scroll", Default = false, Callback = function(v) shindo.Scroll = v end })
-	Scroll:Toggle({ Title = "Teleport to spawn after", Flag = "sh_scrollspawn", Default = true, Callback = function(v) shindo.ScrollSpawn = v end })
+	Scroll:Toggle({ Title = "Scroll snipe", Desc = "Grabs scrolls da moment they spawn", Flag = "sh_scroll", Default = false, Callback = function(v) shindo.Scroll = v end })
+	Scroll:Toggle({ Title = "Teleport to spawn after", Desc = "Back to spawn after a grab", Flag = "sh_scrollspawn", Default = true, Callback = function(v) shindo.ScrollSpawn = v end })
 	----- Display rank -----
 	-- Client side only: other players still see your real rank. "Real" puts the original value back.
 	do
@@ -3250,7 +3537,7 @@ do
 		loop("Display rank", 1, applyRank)                         -- the server rewrites it on rank-up, so it is reapplied
 		hub.Cleanup[#hub.Cleanup + 1] = function() shindo.DisplayRank = "Real" applyRank() end
 	end
-	Aura:Toggle({ Title = "Anti-AFK", Desc = "Prevents the 20 minute idle kick", Flag = "p_antiafk", Default = true, Callback = function(v)
+	Aura:Toggle({ Title = "Anti-AFK", Desc = "No 20 min idle kick", Flag = "p_antiafk", Default = true, Callback = function(v)
 		if hub.SetAntiAfk then hub.SetAntiAfk(v) end
 	end })
 	local function toSpawn()
@@ -3317,107 +3604,141 @@ end
 local teleportData = loadShindoFile("teleports.lua", function(data) return type(data) == "table" end) or {}
 reportFileErrors()
 do
-	-- Only what exists on the current map is shown: the Locations card needs saved spots for this place,
-	-- and each quick spot appears once its target is found (rechecked every few seconds, parts can stream in late).
-	-- a teleport made from this page remembers where you stood, so Quick › Back can return there
-	local function teleportFromPage(target)
-		local r = rootPart()
-		if r then hub.TeleportBack = r.CFrame end
-		tpTo(target)
-		if hub.QuickTiles then hub.QuickTiles:SetTileVisible("Back", true) end
-	end
+	-- One wide card, three lists, all searchable with their distance:
+	--   Places: the saved spots of this map
+	--   NPCs:   everything standing in workspace.npc (named by its npctype) and the boss mission givers, kept up to
+	--           date as they come and go
+	--   Spots:  what the map itself has right now: duel pads, the wanted board, spawn points
 	local here = teleportData[game.PlaceId] or {}
-	local names = {}
-	for _, p in ipairs(here) do names[#names + 1] = p[1] end
-	if #names > 0 then
-		-- a searchable list: four places show at once, the rest scroll; each row shows how far it is and has a Go button
-		local places = teleportsPage:Card({ Title = "Locations", Icon = "map-pin", Desc = #names .. " places on this map" })
-		local locations = {}
-		for _, p in ipairs(here) do locations[#locations + 1] = { Title = p[1], Position = Vector3.new(p[2], p[3], p[4]) } end
-		places:LocationList({ Items = locations, Placeholder = "Search " .. #names .. " places", Empty = "No place with that name",
-			Origin = function() local r = rootPart() return r and r.Position end,
-			Callback = function(item) teleportFromPage(CFrame.new(item.Position)) end,
-		})
+	local function myPosition() local r = rootPart() return r and r.Position end
+	local Locations = teleportsPage:Card({ Title = "Locations", Icon = "map-pin", Wide = true })
+	local tpTabs = Locations:Tabs({ "Places", "NPCs", "Spots" })
+
+	local places = {}
+	for _, p in ipairs(here) do places[#places + 1] = { Title = p[1], Position = Vector3.new(p[2], p[3], p[4]) } end
+	if #places == 0 then
+		tpTabs.Places:Label("No saved places on this map")
+	else
+		tpTabs.Places:LocationList({ Items = places, Rows = 6, Icon = false, Placeholder = "Search " .. #places .. " places",
+			Empty = "No place with that name", Origin = myPosition,
+			Callback = function(item) tpTo(CFrame.new(item.Position)) end })
 	end
 
-	-- each spot returns the CFrame to teleport to, or nil when it is not on this map
-	local spots = {
-		{ "Spawn", "house", function()
-			local sp = workspace:FindFirstChild("SpawnLocation")
-			return sp and sp.CFrame + Vector3.new(0, 3, 0)
-		end },
-		{ "Duel pads", "swords", function()
-			local d = workspace:FindFirstChild("map2") and workspace.map2:FindFirstChild("duel")
-			local pad = d and d:FindFirstChild("pad", true)
-			if pad and not pad:IsA("BasePart") then pad = pad:FindFirstChildWhichIsA("BasePart", true) end
-			return pad and pad.CFrame + Vector3.new(0, 3, 0)
-		end },
-		{ "Logs", "axe", function()
-			local folder = workspace:FindFirstChild("npc")
-			if not folder then return nil end
-			for _, v in ipairs(folder:GetChildren()) do
-				local hrp = v.Name == "logtraining" and v:FindFirstChild("HumanoidRootPart")
-				local head = v:FindFirstChild("Head")
-				if hrp and head and head.Position.Y > -1000 then return hrp.CFrame * CFrame.new(0, 2, 10) end
-			end
-		end },
-		{ "Training", "dumbbell", function()
-			-- training spots differ per map: a platform, seats or pads inside workspace.training
-			local names = { [5255237254] = "Part", [5824792748] = "MeshPart", [6602103757] = "Meshes/mounty_Cube.003" }
-			local want = names[game.PlaceId]
-			local folder = workspace:FindFirstChild("training")
-			if not (want and folder) then return nil end
-			for _, v in ipairs(folder:GetChildren()) do
-				if v.Name == want and v:IsA("BasePart") then return v.CFrame * CFrame.new(0, want == "Part" and 1 or 2, 0) end
-			end
-		end },
-		{ "Ramen", "soup", function()
-			local r = workspace:FindFirstChild("EAT") and workspace.EAT:FindFirstChild("Ramen")
-			local part = r and (r:IsA("BasePart") and r or r:FindFirstChildWhichIsA("BasePart", true))
-			return part and part.CFrame + Vector3.new(0, 3, 0)
-		end },
-		{ "Mentor", "graduation-cap", function()
-			local s = workspace:FindFirstChild("sensei")
-			local g = s and s:FindFirstChild("missions") and s.missions:GetChildren()[1]
-			local hrp = g and g:FindFirstChild("missiongiver") and g.missiongiver:FindFirstChild("HumanoidRootPart")
-			if hrp then return hrp.CFrame + Vector3.new(0, 0, 4) end
-			local ken = workspace:FindFirstChild("Ken Mentor")
-			return ken and ken:FindFirstChild("HumanoidRootPart") and ken.HumanoidRootPart.CFrame + Vector3.new(-6, 4, 0)
-		end },
-		{ "Susanoo", "sparkles", function()
-			local s = workspace:FindFirstChild("Susanoo Customizer")
-			local part = s and (s:FindFirstChild("HumanoidRootPart") or s:FindFirstChildWhichIsA("BasePart", true))
-			return part and part.CFrame + Vector3.new(0, 3, 4)
-		end },
-	}
-	-- Quick: icon tiles, three to a row; a spot that is not on this map is hidden (rechecked every 5 s).
-	-- Back returns to where you stood before the last teleport made from this page.
-	local quick = teleportsPage:Card({ Title = "Quick", Icon = "zap", Side = "Right" })
-	local items = {}
-	for _, spot in ipairs(spots) do
-		items[#items + 1] = { Title = spot[1], Icon = spot[2], Callback = function()
-			local ok, target = pcall(spot[3])
-			if ok and target then teleportFromPage(target) else notify("Teleport", spot[1] .. " is not on this map", "triangle-alert", "warning") end
-		end }
+	-- the part to stand next to: the thing itself, its root, its primary part or any part inside it
+	local function partOf(inst)
+		if not inst or not inst.Parent then return nil end
+		if inst:IsA("BasePart") then return inst end
+		local part = inst:FindFirstChild("HumanoidRootPart") or (inst:IsA("Model") and inst.PrimaryPart) or inst:FindFirstChildWhichIsA("BasePart", true)
+		if part and part.Position.Y < -1000 then return nil end                   -- parked under the map: not reachable
+		return part
 	end
-	items[#items + 1] = { Title = "Back", Icon = "rotate-ccw", Visible = false, Callback = function()
-		if hub.TeleportBack then
-			local back = hub.TeleportBack
-			hub.TeleportBack = nil
-			tpTo(back)
+	-- a list fed by collect() -> { { name, instance, offset } }: refreshed only when the names change;
+	-- the same name twice gets a number; a row teleports next to its instance as it is now
+	local function liveList(section, placeholder, empty, collect)
+		local list = section:LocationList({ Items = {}, Rows = 6, Icon = false, Placeholder = placeholder, Empty = empty,
+			Origin = myPosition, Interval = 1,
+			Callback = function(item)
+				local part = partOf(item.Instance)
+				if part then tpTo(part.CFrame * item.Offset) else notify("Teleport", item.Title .. " is gone", "triangle-alert", "warning") end
+			end })
+		local lastKey
+		return function()
+			local found = collect()
+			local seen, items, keys = {}, {}, {}
+			for _, f in ipairs(found) do
+				seen[f[1]] = (seen[f[1]] or 0) + 1
+				local title = seen[f[1]] > 1 and (f[1] .. " " .. seen[f[1]]) or f[1]
+				local inst = f[2]
+				items[#items + 1] = { Title = title, Instance = inst, Offset = f[3] or CFrame.new(0, 3, 0), Position = function()
+					local part = partOf(inst)
+					return part and part.Position
+				end }
+				keys[#keys + 1] = title
+			end
+			local key = table.concat(keys, "\0")
+			if key ~= lastKey then
+				lastKey = key
+				list:SetItems(items)
+			end
 		end
-	end }
-	local quickTiles = quick:Tiles({ Columns = 3, Height = 52, Align = "Center", Items = items })
-	hub.QuickTiles = quickTiles
-	local function refreshSpots()
-		for _, spot in ipairs(spots) do
-			local ok, target = pcall(spot[3])
-			quickTiles:SetTileVisible(spot[1], ok and target ~= nil)
-		end
-		quickTiles:SetTileVisible("Back", hub.TeleportBack ~= nil)
 	end
+	local function byName(a, b) return a[1]:lower() < b[1]:lower() end
+
+	local refreshNPCs = liveList(tpTabs.NPCs, "Search NPCs", "No NPC here", function()
+		local out = {}
+		local folder = workspace:FindFirstChild("npc")
+		for _, model in ipairs(folder and folder:GetChildren() or {}) do
+			if model:IsA("Model") and partOf(model) then
+				local t = model:FindFirstChild("npctype")
+				local v = t and t:IsA("ValueBase") and t.Value
+				out[#out + 1] = { (type(v) == "string" and v ~= "") and v or model.Name, model, CFrame.new(0, 2, 6) }
+			end
+		end
+		-- boss mission givers count as NPCs too (marked to stay on top): workspace.bossdropmission.missions["Ryuji Kenichi"].missiongiver
+		local missions = workspace:FindFirstChild("bossdropmission") and workspace.bossdropmission:FindFirstChild("missions")
+		for _, mission in ipairs(missions and missions:GetChildren() or {}) do
+			local giver = mission:FindFirstChild("missiongiver") or mission
+			if partOf(giver) then out[#out + 1] = { mission.Name .. " Mission", giver, CFrame.new(0, 2, 6), true } end
+		end
+		-- missions first (they are easy to lose among many mobs), then everything by name
+		table.sort(out, function(a, b)
+			if (a[4] == true) ~= (b[4] == true) then return a[4] == true end
+			return byName(a, b)
+		end)
+		return out
+	end)
+
+	local refreshSpots = liveList(tpTabs.Spots, "Search duels, spawns…", "Nothing on this map", function()
+		local out = {}
+		-- duel arenas: workspace.map2.duel["1v1s"].pad1, pad2...
+		local duel = workspace:FindFirstChild("map2") and workspace.map2:FindFirstChild("duel")
+		for _, arena in ipairs(duel and duel:GetChildren() or {}) do
+			local pads = 0
+			for _, pad in ipairs(arena:GetChildren()) do
+				if pad.Name:lower():find("^pad") and partOf(pad) then
+					pads += 1
+					out[#out + 1] = { "Duel · " .. arena.Name .. " " .. pad.Name, pad }
+				end
+			end
+			if pads == 0 and partOf(arena) then out[#out + 1] = { "Duel · " .. arena.Name, arena } end
+		end
+		-- the wanted board, on the maps that have one: one row, at workspace.WANTED.Model (the folder's other parts
+		-- are the same place)
+		local wanted = workspace:FindFirstChild("WANTED")
+		local board = wanted and (wanted:FindFirstChild("Model") or wanted)
+		if board and partOf(board) then out[#out + 1] = { "Wanted", board, CFrame.new(0, 3, 6) } end
+		-- spawn points
+		local spawns = workspace:FindFirstChild("spawns")
+		for _, sp in ipairs(spawns and spawns:GetChildren() or {}) do
+			if partOf(sp) then out[#out + 1] = { "Spawn · " .. sp.Name, sp } end
+		end
+		return out
+	end)
+
+	refreshNPCs()
 	refreshSpots()
-	cardLoop("Teleport spots", quick, 5, refreshSpots)
+	-- NPCs spawn and despawn: listen to the folder (it can also appear later); everything is looked at again every few seconds
+	local watched
+	local function watch()
+		local folder = workspace:FindFirstChild("npc")
+		if folder and folder ~= watched then
+			watched = folder
+			local queued = false
+			local function queue()
+				if queued then return end
+				queued = true
+				task.delay(0.3, function() queued = false if hub.Running then pcall(refreshNPCs) end end)
+			end
+			hubConnect(folder.ChildAdded, queue)
+			hubConnect(folder.ChildRemoved, queue)
+		end
+	end
+	watch()
+	cardLoop("Teleport lists", Locations, 3, function()
+		watch()
+		refreshNPCs()
+		refreshSpots()
+	end)
 
 	-- AFK spots only exist in My Home
 	if placeType == "home" then
@@ -3505,7 +3826,7 @@ do
 	picker = card:ColorPicker({ Title = "Color", Default = currentColor(selected) or Color3.new(1, 1, 1), Callback = function(color)
 		if not rainbow[groupOf(selected)] then colors[selected] = color end
 	end })
-	card:Button({ Title = "Apply", Icon = "check", Style = "Primary", Callback = function()
+	card:Button({ Title = "Apply", Style = "Primary", Callback = function()
 		if rainbow[groupOf(selected)] then
 			return notify("Character colors", "Turn the rainbow off for this part first", "rainbow", "warning")
 		end
@@ -3516,7 +3837,7 @@ do
 		else notify("Character colors", "Could not send the color", "triangle-alert", "warning") end
 	end })
 
-	local rb = colorsPage:Card({ Title = "Rainbow", Icon = "rainbow", Side = "Right" })
+	local rb = colorsPage:Card({ Title = "Rainbow", Icon = "rainbow", Side = "Left" })
 	local function rainbowToggle(title, group, flag, default)
 		rb:Toggle({ Title = title, Flag = flag, Default = default, Callback = function(on)
 			if group == "sync" then rainbow.sync = on return end
@@ -3560,26 +3881,6 @@ end
 
 ----- Loadout -----
 do
-local function showBloodlineCodes()
-	local gui = mainGui()
-	if not gui then return notify("Code names", "Menu not found", "triangle-alert", "warning") end
-	local count = 0
-	for _, root in pairs({ customization = gui:FindFirstChild("Customization") and gui.Customization:FindFirstChild("Genkaibag"),
-		inGame = gui:FindFirstChild("ingame") and gui.ingame:FindFirstChild("Menu") }) do
-		local tab = root and (root:FindFirstChild("BossTab", true))
-		if tab then
-			for _, v in ipairs(tab:GetChildren()) do
-				if v:FindFirstChild("name") then
-					v.name.Text = v.Name
-					if v:FindFirstChild("rarity") then v.rarity.Text = "Please enter these names" end
-					count += 1
-				end
-			end
-		end
-	end
-	notify("Code names", count > 0 and ("Showed " .. count .. " code names in the bloodline bag") or "Open the bloodline bag and try again", "scan-search")
-end
-
 local function refreshRCNames()
 	pcall(function()
 		local shop = mainGui().RYOshop.Shoplimited.BossTabb
@@ -3681,91 +3982,919 @@ buildLists()
 ----- Loadout -----
 local Loadout = Tabs.Loadout:Page("Changer", { Compact = true })
 
-local Elem = Loadout:Card({ Title = "Element", Icon = "flame", Desc = "Change element slots" })
-dropdowns.element = Elem:Dropdown({ Title = "Element", Flag = "ld_elem", Items = itemsOf("element"), Search = true, Callback = pickSet("element") })
-local elemRow = Elem:Row({ Gap = 4 })
-for i = 1, 4 do
-	elemRow:Button({ Title = "Slot " .. i, Size = "Small", Callback = function()
-		local v = need("element", "Element") if not v then return end
-		setValue(function() return statz().main["element" .. i] end, v, "Element slot " .. i)
-	end })
+-- The game's value for a slot as a readable name, or "Empty"
+local function slotNow(get)
+	local ok, v = pcall(function() local o = get() return o and o.Value end)
+	if ok and type(v) == "string" and v ~= "" then return toLabel(v) end
+	return "Empty"
+end
+local slotGetters = {
+	element = function(i) return function() return statz().main["element" .. i] end end,
+	bloodline = function(i) return function() return statz().main["kg" .. i] end end,
+	cloth = function(i) return function() return workspace["4hourshop"]["item" .. i] end end,
+	limited = function(i) return function() return workspace.RCGENKAI["item" .. i] end end,
+}
+local function kenjutsuNow() return slotNow(function() return statz().breathingstyle end) end
+local function styleNow() return slotNow(function() return statz().fightingstyle end) end
+-- A table refreshed only when one of its cells changed (a rebuild redraws every row). A row that changed shows
+-- its slot in the accent colour for a few seconds, so a new value stands out.
+local litUntil = {}                             -- [table] = { [row index] = os.clock() deadline }
+local function rowLit(tbl) return function(_, index) local t = litUntil[tbl] return t and t[index] and os.clock() < t[index] and "accent" or nil end end
+local function liveTable(tbl, build)
+	local last, lastRows = "", nil
+	litUntil[tbl] = {}
+	return function()
+		local rows = build()
+		local parts = {}
+		for _, row in ipairs(rows) do parts[#parts + 1] = table.concat(row, "\0") end
+		local key = table.concat(parts, "\1")
+		if key == last then return end
+		if lastRows then
+			for i in ipairs(rows) do
+				if not lastRows[i] or table.concat(lastRows[i], "\0") ~= parts[i] then litUntil[tbl][i] = os.clock() + 4 end
+			end
+			-- (drawn again once the highlight is over)
+			task.delay(4.1, function() if hub.Running then pcall(function() tbl:SetItems(lastRows) end) end end)
+		end
+		last, lastRows = key, rows
+		tbl:SetItems(rows)
+	end
 end
 
-local Blood = Loadout:Card({ Title = "Bloodline", Icon = "droplet", Side = "Right", Desc = "Change bloodline slots" })
-dropdowns.bloodline = Blood:Dropdown({ Title = "Bloodline", Flag = "ld_bl", Items = itemsOf("bloodline"), Search = true, Callback = pickSet("bloodline") })
-local blRow = Blood:Row({ Gap = 4 })
-for i = 1, 4 do
-	blRow:Button({ Title = "Slot " .. i, Size = "Small", Callback = function()
-		local v = need("bloodline", "Bloodline") if not v then return end
-		setValue(function() return statz().main["kg" .. i] end, v, "Bloodline slot " .. i)
-	end })
+----- Loadout › Changer: one picker (type, thing, slot, hold Apply); what is in each slot on the right -----
+local kinds = {
+	Element = { key = "element", flag = "ld_elem", slots = 4 },
+	Bloodline = { key = "bloodline", flag = "ld_bl", slots = 4 },
+	Kenjutsu = { key = "kenjutsu", flag = "ld_ken", slots = 1 },
+	Style = { key = "style", flag = "ld_fs", slots = 1 },
+}
+local kindOrder = { "Element", "Bloodline", "Kenjutsu", "Style" }
+local kind, slot = "Element", 1
+local refreshCurrent
+
+local Pick = Loadout:Card({ Title = "Changer", Icon = "flame", Desc = "Pick type nd thing, choose a slot, then Apply" })
+local typeDrops, slotSeg, applyGap = {}, nil, nil
+-- only the chosen type's list; the slot row only for types with slots
+local function showKind(v)
+	kind = v
+	for name, dd in pairs(typeDrops) do dd:SetVisible(name == v) end
+	if slotSeg then slotSeg:SetVisible(kinds[v].slots > 1) end
+	if applyGap then applyGap:SetVisible(kinds[v].slots == 1) end
 end
-
-local Ken = Loadout:Card({ Title = "Kenjutsu", Icon = "sword" })
-dropdowns.kenjutsu = Ken:Dropdown({ Title = "Kenjutsu", Flag = "ld_ken", Items = itemsOf("kenjutsu"), Search = true, Callback = pickSet("kenjutsu") })
-Ken:Button({ Title = "Equip kenjutsu", Icon = "sword", Style = "Primary", Callback = function()
-	local v = need("kenjutsu", "Kenjutsu") if not v then return end
-	setValue(function() return statz().breathingstyle end, v, "Kenjutsu")
+Pick:Segment({ Title = "Type", Items = kindOrder, Default = kind, Style = "Capsule", Wide = true, Callback = showKind })
+Pick:Spacer(8)                                  -- (a little room between the type row and the list)
+for _, name in ipairs(kindOrder) do
+	local k = kinds[name]
+	local dd = Pick:Dropdown({ Title = name == "Style" and "Fighting style" or name, Flag = k.flag, Items = itemsOf(k.key), Search = true, Callback = pickSet(k.key) })
+	typeDrops[name], dropdowns[k.key] = dd, dd
+end
+slotSeg = Pick:Segment({ Title = "Slot", Items = { "1", "2", "3", "4" }, Default = "1", Style = "Pills", Callback = function(v) slot = tonumber(v) or 1 end })
+-- (Kenjutsu and Style have no slot row: a little room keeps Apply off the list above it)
+applyGap = Pick:Spacer(8)
+showKind(kind)
+Pick:Button({ Title = "Apply", Style = "Primary", Callback = function()
+	local k = kinds[kind]
+	local v = need(k.key, kind) if not v then return end
+	if kind == "Kenjutsu" then
+		setValue(function() return statz().breathingstyle end, v, "Kenjutsu")
+	elseif kind == "Style" then
+		setValue(function() return statz().fightingstyle end, v, "Animation")
+	else
+		setValue(slotGetters[k.key](slot), v, kind .. " slot " .. slot)
+	end
+	refreshCurrent()
 end })
 
-local Martial = Loadout:Card({ Title = "Martial art", Icon = "hand-fist", Side = "Right" })
-dropdowns.style = Martial:Dropdown({ Title = "Fighting style", Flag = "ld_fs", Items = itemsOf("style"), Search = true, Callback = pickSet("style") })
-local fsRow = Martial:Row()
-fsRow:Button({ Title = "Change animation", Icon = "repeat", Size = "Small", Callback = function()
-	local v = need("style", "Animasyon") if not v then return end
-	setValue(function() return statz().fightingstyle end, v, "Animasyon")
+local Now = Loadout:Card({ Title = "Current", Icon = "list", Side = "Right" })
+Now:HeaderButton({ Title = "Refresh", Hold = 1, Callback = function()
+	refreshLists(false)
+	refreshCurrent()
 end })
-fsRow:Button({ Title = "Buy style", Icon = "store", Size = "Small", Style = "Soft", Confirm = "Sure?", Callback = function()
-	local v = need("style", "Fighting style") if not v then return end
-	local aj = ReplicatedStorage:FindFirstChild("alljutsu")
-	local fsFolder = aj and aj:FindFirstChild("FIGHTINGSTYLES")
-	local style = fsFolder and fsFolder:FindFirstChild(v)
-	if not style then return notify("Fighting style", v .. " not found", "triangle-alert", "warning") end
-	fire("selectmartialstyle", style)
-	notify("Fighting style", v .. " requested", "store")
-end })
+local nowTable
+nowTable = Now:Table({ Height = 124, Sortable = false, Columns = { { Title = "Slot", Width = 0.16 }, "Element", "Bloodline" }, Items = {},
+	RowColor = function(row, index) return rowLit(nowTable)(row, index) end })
+local nowMetrics = Now:Metrics({ Items = { { Title = "Kenjutsu", Value = kenjutsuNow() }, { Title = "Style", Value = styleNow() } } })
+local refreshSlotsTable = liveTable(nowTable, function()
+	local rows = {}
+	for i = 1, 4 do rows[i] = { tostring(i), slotNow(slotGetters.element(i)), slotNow(slotGetters.bloodline(i)) } end
+	return rows
+end)
+function refreshCurrent()
+	refreshSlotsTable()
+	nowMetrics:Set("Kenjutsu", kenjutsuNow())
+	nowMetrics:Set("Style", styleNow())
+end
+refreshCurrent()
 
-local Tools = Loadout:Card({ Title = "Lists", Icon = "list", Wide = "Bottom" })
-local toolRow = Tools:Row()
-toolRow:Button({ Title = "Refresh lists", Icon = "refresh-cw", Callback = function() refreshLists(false) end })
-toolRow:Button({ Title = "Show code names", Icon = "scan-search", Callback = showBloodlineCodes })
-Tools:Paragraph({ Title = "Note", Content = "Lists show the game's real names. If a list is empty, press Refresh lists once you're fully in the game. Changes are client side." })
 
------ RC Shop -----
+----- Loadout › RC Shop: the same picker for the shop slots -----
 local Shop = Tabs.Loadout:Page("RC Shop", { Compact = true })
-local ShopCard = Shop:Card({ Title = "Shop", Icon = "store" })
-ShopCard:Button({ Title = "Show RC Shop", Icon = "eye", Toggle = true, OnTitle = "Hide RC Shop", OnIcon = "eye-off",   -- no Flag: the shop must not open by itself on startup
-	Callback = function(on) setShopVisible(on) end })
-ShopCard:Button({ Title = "Show code names", Icon = "scan-search", Callback = showShopCodes })
-ShopCard:Button({ Title = "Refresh lists", Icon = "refresh-cw", Style = "Ghost", Callback = function() refreshLists(false) end })
-ShopCard:Paragraph({ Title = "Note", Content = "Changes shop items on your screen only. If the clothing list is empty, open the RC Shop once and press Refresh lists." })
-
-local Cloth = Shop:Card({ Title = "Clothings", Icon = "shirt", Side = "Right", Desc = "4-hour shop" })
-dropdowns.cloth = Cloth:Dropdown({ Title = "Clothing", Flag = "rc_cloth", Items = itemsOf("cloth"), Search = true, Callback = pickSet("cloth") })
-local clothRow = Cloth:Row({ Gap = 4 })
-for i = 1, 4 do
-	clothRow:Button({ Title = "Slot " .. i, Size = "Small", Callback = function()
-		local v = need("cloth", "Clothing") if not v then return end
-		setValue(function() return workspace["4hourshop"]["item" .. i] end, v, "Clothing slot " .. i)
-	end })
+local shopKinds = { Clothing = { key = "cloth", slots = 4 }, Limited = { key = "limited", slots = 3 } }
+local shopKind, shopSlot = "Clothing", { Clothing = 1, Limited = 1 }
+local refreshShopNow
+local ShopPick = Shop:Card({ Title = "RC Shop", Icon = "shirt", Desc = "Pick type nd item, choose a slot, then Apply" })
+local shopDrops, shopSlotSegs = {}, {}
+ShopPick:Segment({ Title = "Type", Items = { "Clothing", "Limited" }, Default = "Clothing", Style = "Capsule", Wide = true, Callback = function(v)
+	shopKind = v
+	for name, dd in pairs(shopDrops) do dd:SetVisible(name == v) end
+	for name, seg in pairs(shopSlotSegs) do seg:SetVisible(name == v) end
+end })
+ShopPick:Spacer(8)
+shopDrops.Clothing = ShopPick:Dropdown({ Title = "Clothing", Flag = "rc_cloth", Items = itemsOf("cloth"), Search = true, Callback = pickSet("cloth") })
+shopDrops.Limited = ShopPick:Dropdown({ Title = "Limited bloodline", Flag = "rc_rare", Items = itemsOf("limited"), Search = true, Callback = pickSet("limited") })
+dropdowns.cloth, dropdowns.limited = shopDrops.Clothing, shopDrops.Limited
+for _, name in ipairs({ "Clothing", "Limited" }) do
+	local items = {}
+	for i = 1, shopKinds[name].slots do items[i] = tostring(i) end
+	shopSlotSegs[name] = ShopPick:Segment({ Title = "Slot", Items = items, Default = "1", Style = "Pills", Callback = function(v) shopSlot[name] = tonumber(v) or 1 end })
 end
+shopDrops.Limited:SetVisible(false)
+shopSlotSegs.Limited:SetVisible(false)
+ShopPick:Button({ Title = "Apply", Style = "Primary", Callback = function()
+	local key, i = shopKinds[shopKind].key, shopSlot[shopKind]
+	local v = need(key, shopKind == "Clothing" and "Clothing" or "Limited bloodline") if not v then return end
+	setValue(slotGetters[key](i), v, (shopKind == "Clothing" and "Clothing" or "Limited") .. " slot " .. i)
+	if shopKind == "Limited" then refreshRCNames() end
+	refreshShopNow()
+end })
 
-local Rare = Shop:Card({ Title = "Limited bloodlines", Icon = "droplet", Desc = "RC Genkai shop" })
-dropdowns.limited = Rare:Dropdown({ Title = "Limited bloodline", Flag = "rc_rare", Items = itemsOf("limited"), Search = true, Callback = pickSet("limited") })
-local rareRow = Rare:Row({ Gap = 4 })
-for i = 1, 3 do
-	rareRow:Button({ Title = "Slot " .. i, Size = "Small", Callback = function()
-		local v = need("limited", "Limited bloodline") if not v then return end
-		setValue(function() return workspace.RCGENKAI["item" .. i] end, v, "Limited slot " .. i)
-		refreshRCNames()
-	end })
-end
+local ShopCard = Shop:Card({ Title = "Shop", Icon = "store", Side = "Right", Desc = "On ur screen only" })
+ShopCard:HeaderButton({ Title = "Codes", Callback = showShopCodes })
+ShopCard:HeaderButton({ Title = "Refresh", Hold = 1, Callback = function()
+	refreshLists(false)
+	refreshShopNow()
+end })
+ShopCard:Toggle({ Title = "Show RC Shop", Desc = "Clothing list empty? Open it once nd refresh", Callback = function(on) setShopVisible(on) end })   -- no Flag: the shop must not open by itself on startup
+-- (one row per thing the shop shows: the 4 featured items, then the 3 limiteds)
+local shopTable
+shopTable = ShopCard:Table({ Height = 196, Sortable = false, Columns = { { Title = "Slot", Width = 0.32 }, "Item" }, Items = {},
+	RowColor = function(row, index) return rowLit(shopTable)(row, index) end })
+refreshShopNow = liveTable(shopTable, function()
+	local rows = {}
+	for i = 1, 4 do rows[#rows + 1] = { "Featured " .. i, slotNow(slotGetters.cloth(i)) } end
+	for i = 1, 3 do rows[#rows + 1] = { "Limited " .. i, slotNow(slotGetters.limited(i)) } end
+	return rows
+end)
+refreshShopNow()
+
+-- (the game changes slots too, e.g. a spin or the 4-hour shop rolling over: read them again now and then)
+task.spawn(function()
+	while hub.Running do
+		task.wait(3)
+		if not hub.Running then break end
+		pcall(refreshCurrent)
+		pcall(refreshShopNow)
+	end
+end)
 
 task.delay(4, function() if hub.Running then refreshLists(true) end end)    -- if the menu loads late, read the lists once more
 end
 
 ----- Startup -----
-Window:SettingsTab({ Compact = true })
+----- Mechanics (Player) · Skill speed · Low HP reset · Graphics / FPS drop fixes (Visuals) · Outfit (Player › Colors) -----
+do
+	local function disconnectList(list)
+		for _, c in ipairs(list) do pcall(function() c:Disconnect() end) end
+		table.clear(list)
+	end
+	local function watch(list, tag, signal, fn)
+		list[#list + 1] = signal:Connect(function(...)
+			if not hub.Running then return end
+			local ok, err = pcall(fn, ...)
+			if not ok then hubError(tag, err) end
+		end)
+		return list[#list]
+	end
+	local function combatRemote()
+		local c = character()
+		local combatFolder = c and c:FindFirstChild("combat")
+		local remote = combatFolder and combatFolder:FindFirstChild("update")
+		return remote and remote:IsA("RemoteEvent") and remote or nil
+	end
+
+
+	----- Anti FreeFall / Anti Mode Fly / Anti Wall Walk -----
+	-- The game runs these from PlayerGui.Passive; switching one on disables that script (and keeps it disabled when the
+	-- game turns it back on). Switching it off puts the script back the way the game had it.
+	local mech = { AntiFreeFall = false, AntiModeFly = false, AntiWallWalk = false, PerfectBlock = false, LowHP = false, LowHPAt = 10 }
+	local passiveKeys = { Skydiving = "AntiFreeFall", Flight = "AntiModeFly", WallWalking = "AntiWallWalk" }
+	local held = {}
+	local function offValue(property) return property == "Disabled" end
+	local function releasePassive(object, gone)
+		local state = held[object]
+		if not state then return end
+		held[object] = nil
+		state.link:Disconnect() state.gone:Disconnect()
+		if not gone then pcall(function() if object[state.prop] == offValue(state.prop) then object[state.prop] = state.original end end) end
+	end
+	local function suppressPassive(object, key)
+		if held[object] then return end
+		local property
+		for _, name in ipairs({ "Disabled", "Enabled", "Visible" }) do
+			if pcall(function() return object[name] end) then property = name break end
+		end
+		if not property then return end
+		local state = { prop = property, original = object[property], key = key }
+		held[object] = state
+		local function enforce()
+			if held[object] ~= state or not mech[key] then return end
+			local want = offValue(property)
+			if object[property] ~= want then state.original = object[property] object[property] = want end
+		end
+		state.link = object:GetPropertyChangedSignal(property):Connect(function() pcall(enforce) end)
+		state.gone = object.Destroying:Connect(function() releasePassive(object, true) end)
+		pcall(enforce)
+	end
+	local function scanPassive()
+		local passive = LocalPlayer.PlayerGui:FindFirstChild("Passive")
+		if not passive then return end
+		for name, key in pairs(passiveKeys) do
+			local object = passive:FindFirstChild(name)
+			if object and mech[key] then suppressPassive(object, key) end
+		end
+	end
+	hubConnect(LocalPlayer.PlayerGui.DescendantAdded, function(object)
+		local key = passiveKeys[object.Name]
+		if key and mech[key] and object.Parent and object.Parent.Name == "Passive" then suppressPassive(object, key) end
+	end)
+	local function setPassive(key, on)
+		mech[key] = on
+		if on then scanPassive() return end
+		for object, state in pairs(held) do if state.key == key then releasePassive(object) end end
+	end
+	hub.Cleanup[#hub.Cleanup + 1] = function() for object in pairs(held) do releasePassive(object) end end
+
+	----- Auto Perfect Block -----
+	-- Reads the damage counter (combat.damagecounter, or the DAMAGETRACKER label in the menu); once a hit reaches
+	-- 200,000 it presses block + M1 for 0.05 s. It blocks again only after the counter goes back down.
+	local pb = { tracker = nil, property = nil, character = nil, link = nil, blocked = false, last = nil, pressed = nil }
+	local function releaseBlock(remote, token)
+		if not remote or (token and pb.pressed ~= token) then return end
+		pb.pressed = nil
+		pcall(function() remote:FireServer("mouse1", false) end)
+		pcall(function() remote:FireServer("mouse2", false) end)
+	end
+	local function onDamage()
+		if not (mech.PerfectBlock and pb.tracker) then return end
+		local number
+		if pb.property == "Value" then number = tonumber(pb.tracker.Value)
+		else number = tonumber((tostring(pb.tracker.Text):gsub(",", ""):gsub("%s", ""))) end
+		if not number or number ~= number or number < 0 or number == math.huge then return end
+		if number == 0 or (pb.last and number < pb.last) then pb.blocked = false end
+		pb.last = number
+		if number < 200000 or pb.blocked then return end
+		local remote = combatRemote()
+		if not remote then return end
+		pb.blocked = true
+		local token = {}
+		pb.pressed = token
+		remote:FireServer("mouse2", true)
+		remote:FireServer("mouse1", true)
+		task.delay(0.05, function() releaseBlock(remote, token) end)
+	end
+	local function clearBlockWatch()
+		if pb.link then pb.link:Disconnect() pb.link = nil end
+		pb.tracker, pb.character, pb.blocked, pb.last = nil, nil, false, nil
+	end
+	loop("Auto Perfect Block", 0.1, function()
+		if not mech.PerfectBlock then if pb.tracker then clearBlockWatch() end return end
+		local c = character()
+		local combatFolder = c and c:FindFirstChild("combat")
+		local counter = combatFolder and combatFolder:FindFirstChild("damagecounter")
+		local object, property
+		if counter and (counter:IsA("NumberValue") or counter:IsA("IntValue")) then
+			object, property = counter, "Value"
+		else
+			object = mainGui()
+			for _, name in ipairs({ "DAMAGETRACKER", "damageopponent", "bg", "name" }) do object = object and object:FindFirstChild(name) end
+			property = "Text"
+			if object and not object:IsA("TextLabel") and not object:IsA("TextBox") and not object:IsA("TextButton") then object = nil end
+		end
+		if object ~= pb.tracker or c ~= pb.character then
+			clearBlockWatch()
+			pb.tracker, pb.property, pb.character = object, property, c
+			if object and c then pb.link = object:GetPropertyChangedSignal(property):Connect(function() pcall(onDamage) end) end
+		end
+		if pb.tracker then onDamage() end
+	end)
+	hub.Cleanup[#hub.Cleanup + 1] = clearBlockWatch
+
+	----- Auto reset at low HP -----
+	-- Uses the game's own health (fakehealth); resets once when it drops to the threshold, again only after it rose above.
+	local lowHP = { character = nil, sent = false, ready = false }
+	loop("Auto reset", 0.1, function()
+		if not mech.LowHP then return end
+		local c = character()
+		if c ~= lowHP.character then lowHP.character, lowHP.sent, lowHP.ready = c, false, false end
+		local hum = c and c:FindFirstChildOfClass("Humanoid")
+		local fake = c and c:FindFirstChild("fakehealth")
+		if not (hum and hum.Health > 0 and fake and fake:IsA("ValueBase")) then return end
+		local health, maximum = tonumber(fake.Value), hum.MaxHealth
+		if not health or health ~= health or health < 0 or maximum ~= maximum or maximum <= 0 or maximum == math.huge then return end
+		if health > 0 or c:FindFirstChild("stayonground") then lowHP.ready = true end   -- a real 0, not a character still loading
+		if not lowHP.ready then return end
+		if health / maximum * 100 > mech.LowHPAt then
+			lowHP.sent = false
+		elseif not lowHP.sent then
+			lowHP.sent = true
+			hum.Health = 0
+		end
+	end)
+
+	local mechCard = mechPage:Card({ Title = "Mechanics", Icon = "shield" })
+	mechCard:Toggle({ Title = "Anti FreeFall", Desc = "No skydiving state", Flag = "mc_freefall", Default = false, Callback = function(v) setPassive("AntiFreeFall", v) end })
+	mechCard:Toggle({ Title = "Anti Mode Fly", Desc = "No mode flight", Flag = "mc_modefly", Default = false, Callback = function(v) setPassive("AntiModeFly", v) end })
+	mechCard:Toggle({ Title = "Anti Wall Walk", Desc = "No wall walkin", Flag = "mc_wallwalk", Default = false, Callback = function(v) setPassive("AntiWallWalk", v) end })
+	mechCard:Toggle({ Title = "Auto Perfect Block", Desc = "Blocks big hits (200K+) by itself", Flag = "mc_perfectblock", Default = false,
+		Callback = function(v) mech.PerfectBlock = v end })
+
+	local resetCard = mechPage:Card({ Title = "Auto reset", Icon = "heart-pulse", Side = "Right" })
+	resetCard:Toggle({ Title = "Auto reset at low HP", Desc = "Resets at da hp u pick", Flag = "mc_lowhp", Default = false, Callback = function(v) mech.LowHP = v end })
+	resetCard:Slider({ Title = "Health threshold", Flag = "mc_lowhpat", Min = 1, Max = 99, Default = 10, Suffix = "%",
+		DependsOn = { Flag = "mc_lowhp", Reason = "" }, Callback = function(v) mech.LowHPAt = v end })
+
+	----- Skill speed -----
+	-- Changes the flight speed of these skills (their flyjutsu script's "speed" value) and puts the game's value back
+	-- when the cast ends or the skill is switched off. Global overrides every flight-based skill.
+	local skillCfg = {
+		{ id = "Global", title = "Global skill speed", speed = 200, desc = "Every flyin skill, beats da ones below" },
+		{ id = "Ray", title = "Ray Kerade 1.Skill", speed = 140 },
+		{ id = "Wind", title = "Demon Warp", speed = 150 },
+		{ id = "Doku", title = "Doku 2.Skill", speed = 150 },
+		{ id = "Kamaki", title = "Kamaki Akuma 3.Skill", speed = 150 },
+	}
+	local skillOn = {}
+	for _, s in ipairs(skillCfg) do skillOn[s.id] = false end
+	local function startSkillSpeed()
+		local P = LocalPlayer
+		local links, characterLinks, folderLinks = {}, {}, {}
+		local objects, changed, matched = {}, {}, {}
+		local effectOwners = setmetatable({}, { __mode = "k" })
+		local scriptEffects = setmetatable({}, { __mode = "k" })
+		local castSeen = setmetatable({}, { __mode = "k" })
+		local effectSeen = setmetatable({}, { __mode = "k" })
+		local updateFrame = 0
+		local casts, castRecords, modelRecords = {}, {}, {}
+		local currentCharacter, currentRoot, currentFolder
+		local tag = "Skill speed"
+		local function availableEffect(effect)
+			local owner = effect and effectOwners[effect]
+			return effect and (not owner or owner.Parent == P.Character)
+		end
+		local function number(v) return v and (v:IsA("IntValue") or v:IsA("NumberValue")) end
+		local function joint(j, a, b)
+			return a and b and j and (j:IsA("JointInstance") or j:IsA("WeldConstraint")) and j.Part0 == a and j.Part1 == b
+		end
+		local function armLinked(h, model, side)
+			local own, effect = h:FindFirstChild(side), model:FindFirstChild(side)
+			return effect ~= nil and joint(effect:FindFirstChild("main"), own, effect)
+		end
+		local function cacheModel(model)
+			if not model or modelRecords[model] then return end
+			local record = { welds = {}, links = {} }
+			modelRecords[model] = record
+			local function refresh()
+				table.clear(record.welds)
+				for _, child in ipairs(model:GetChildren()) do if child:IsA("Weld") then record.welds[#record.welds + 1] = child end end
+			end
+			watch(record.links, tag, model.ChildAdded, refresh)
+			watch(record.links, tag, model.ChildRemoved, refresh)
+			refresh()
+		end
+		local function dropModel(model)
+			local record = model and modelRecords[model]
+			if record then disconnectList(record.links) modelRecords[model] = nil end
+		end
+		local function removeCast(cast)
+			local record = castRecords[cast]
+			if not record then return end
+			disconnectList(record.links)
+			local index = table.find(casts, cast)
+			if index then table.remove(casts, index) end
+			castRecords[cast], castSeen[cast] = nil, nil
+		end
+		local function addCast(cast)
+			if cast.Name ~= "flyjutsu" or not cast:IsA("LocalScript") or castRecords[cast] then return end
+			local record = { links = {} }
+			castRecords[cast] = record
+			casts[#casts + 1] = cast
+			castSeen[cast] = updateFrame
+			local function refresh() record.speed = cast:FindFirstChild("speed") record.original = cast:FindFirstChild("origspeed") end
+			watch(record.links, tag, cast.ChildAdded, refresh)
+			watch(record.links, tag, cast.ChildRemoved, refresh)
+			refresh()
+		end
+		local function bindCharacter(char)
+			disconnectList(characterLinks)
+			for index = #casts, 1, -1 do removeCast(casts[index]) end
+			if currentCharacter then dropModel(currentCharacter:FindFirstChild("arm2")) dropModel(currentCharacter:FindFirstChild("lion")) end
+			currentCharacter = char
+			currentRoot = char and char:FindFirstChild("HumanoidRootPart")
+			if not char then return end
+			local function added(object)
+				if object.Name == "HumanoidRootPart" then currentRoot = object end
+				if object.Name == "arm2" or object.Name == "lion" then cacheModel(object) end
+				addCast(object)
+			end
+			watch(characterLinks, tag, char.ChildAdded, added)
+			watch(characterLinks, tag, char.ChildRemoved, function(object)
+				if object == currentRoot then currentRoot = nil end
+				removeCast(object) dropModel(object)
+			end)
+			for _, object in ipairs(char:GetChildren()) do added(object) end
+		end
+		local function bindFolder(folder)
+			disconnectList(folderLinks)
+			table.clear(objects)
+			currentFolder = folder
+			if not folder then return end
+			local function track(object)
+				if (object.Name == "humanboulder2" and object:IsA("Model")) or (object.Name == "windmill" and object:IsA("BasePart")) then objects[object] = true end
+			end
+			watch(folderLinks, tag, folder.ChildAdded, track)
+			watch(folderLinks, tag, folder.ChildRemoved, function(object) objects[object] = nil end)
+			for _, object in ipairs(folder:GetChildren()) do track(object) end
+		end
+		watch(links, tag, P.CharacterAdded, bindCharacter)
+		watch(links, tag, P.CharacterRemoving, function(char) if currentCharacter == char then bindCharacter(nil) end end)
+		watch(links, tag, workspace.ChildAdded, function(object) if object.Name == "projectileparent" then bindFolder(object) end end)
+		watch(links, tag, workspace.ChildRemoved, function(object) if object == currentFolder then bindFolder(nil) end end)
+		bindCharacter(P.Character)
+		bindFolder(workspace:FindFirstChild("projectileparent"))
+
+		local skills = {
+			{ id = "Ray", test = function(_, root, folder)
+				if not root or not folder then return false end
+				for v in pairs(objects) do
+					if v.Name == "humanboulder2" and v.Parent == folder and availableEffect(v) then
+						local m, w = v:FindFirstChild("main"), v:FindFirstChild("Weld")
+						if w and w:IsA("Weld") and joint(w, root, m) then return v end
+					end
+				end
+				return false
+			end },
+			{ id = "Wind", test = function(_, root, folder)
+				if not root or not folder then return false end
+				for v in pairs(objects) do
+					if v.Name == "windmill" and v.Parent == folder and availableEffect(v) then
+						local e, w = v:FindFirstChild("effect"), v:FindFirstChild("windmill")
+						if e and e:IsA("StringValue") and e.Value == "demonwindmill" and w and w:IsA("Weld") and joint(w, root, v) then return v end
+					end
+				end
+				return false
+			end },
+			{ id = "Doku", test = function(h)
+				local m = h:FindFirstChild("lion")
+				return availableEffect(m) and m:IsA("Model") and armLinked(h, m, "Left Arm") and armLinked(h, m, "Right Arm") and m
+			end },
+			{ id = "Kamaki", test = function(h)
+				local m = h:FindFirstChild("arm2")
+				if not availableEffect(m) or not m:IsA("Model") then return false end
+				local l, r = m:FindFirstChild("Left Arm"), m:FindFirstChild("Right Arm")
+				local a, b = h:FindFirstChild("Left Arm"), h:FindFirstChild("Right Arm")
+				if not l or not r or not a or not b then return false end
+				local left, right = false, false
+				for _, w in ipairs(modelRecords[m] and modelRecords[m].welds or {}) do
+					if w.Name == "Weld" and w:IsA("Weld") then
+						if joint(w, l, a) then left = true end
+						if joint(w, r, b) then right = true end
+					end
+				end
+				return left and right and m
+			end },
+			{ id = "Global" },
+		}
+		local function sync()
+			for _, skill in ipairs(skills) do
+				skill.enabled = skillOn[skill.id] == true
+				for _, s in ipairs(skillCfg) do if s.id == skill.id then skill.speed = s.speed end end
+			end
+		end
+		local function restore(value, state)
+			if value.Parent and value.Value == state.applied then value.Value = state.original end
+			changed[value] = nil
+		end
+		local function update()
+			updateFrame = updateFrame + 1
+			if #casts == 0 and not next(changed) then return end
+			local h, root, folder = currentCharacter, currentRoot, currentFolder
+			for effect, owner in pairs(effectOwners) do
+				if not effect.Parent and owner.Parent ~= h then
+					if scriptEffects[owner] == effect then scriptEffects[owner] = nil end
+					effectOwners[effect] = nil
+				end
+			end
+			local function freeCast(effect)
+				for index = #casts, 1, -1 do
+					local cast = casts[index]
+					if cast.Name == "flyjutsu" and cast:IsA("LocalScript") and number(castRecords[cast] and castRecords[cast].speed)
+						and not scriptEffects[cast] and castSeen[cast] >= (effectSeen[effect] or updateFrame) - 1 then
+						return cast
+					end
+				end
+			end
+			local selected, selectedEffect
+			if h and skills[5].enabled then
+				selected = 5
+			elseif h then
+				for i = 1, 4 do
+					local skill = skills[i]
+					local effect = skill.enabled and skill.test(h, root, folder)
+					if effect then
+						if not effectSeen[effect] then effectSeen[effect] = updateFrame end
+						if not effectOwners[effect] then
+							if freeCast(effect) then selected, selectedEffect = i, effect break end
+						elseif not selected then
+							selected, selectedEffect = i, effect
+						end
+					end
+				end
+			end
+			table.clear(matched)
+			local skill = selected and skills[selected]
+			if skill and skill.enabled then
+				local owner = selectedEffect and effectOwners[selectedEffect]
+				if selectedEffect and not owner then                    -- one cast per effect: a lingering effect never claims the next flyjutsu
+					owner = freeCast(selectedEffect)
+					if owner then effectOwners[selectedEffect] = owner scriptEffects[owner] = selectedEffect end
+				end
+				for _, cast in ipairs(casts) do
+					if cast.Name == "flyjutsu" and cast:IsA("LocalScript") and (selected == 5 or cast == owner) then
+						local record = castRecords[cast]
+						local speed = record and record.speed
+						if number(speed) then
+							matched[speed] = true
+							local state = changed[speed]
+							if not state then
+								state = { original = number(record.original) and record.original.Value or speed.Value }
+								changed[speed] = state
+							end
+							state.applied, state.cast = skill.speed, cast
+							if selected ~= 5 then state.boundSkill = selected end
+							if speed.Value ~= skill.speed then speed.Value = skill.speed end
+						end
+					end
+				end
+			end
+			for speed, state in pairs(changed) do
+				if not matched[speed] then
+					local bound = state.boundSkill and skills[state.boundSkill]
+					if speed.Parent and state.cast and state.cast.Parent == h and bound and bound.enabled then
+						state.applied = bound.speed                              -- a confirmed cast stays sped up through brief effect gaps
+						if speed.Value ~= bound.speed then speed.Value = bound.speed end
+					else
+						restore(speed, state)
+					end
+				end
+			end
+		end
+		sync()
+		watch(links, tag, RunService.Heartbeat, update)
+		update()
+		return {
+			sync = function() sync() update() end,
+			stop = function()
+				disconnectList(links) disconnectList(characterLinks) disconnectList(folderLinks)
+				for _, record in pairs(castRecords) do disconnectList(record.links) end
+				for _, record in pairs(modelRecords) do disconnectList(record.links) end
+				for speed, state in pairs(changed) do pcall(restore, speed, state) end
+			end,
+		}
+	end
+	local skillModule
+	local function reconcileSkills()
+		local any = false
+		for _, on in pairs(skillOn) do if on then any = true end end
+		if any and not skillModule then
+			local ok, module = pcall(startSkillSpeed)
+			if ok then skillModule = module else hubError("Skill speed", module) end
+		elseif not any and skillModule then
+			skillModule.stop() skillModule = nil
+		elseif skillModule then
+			skillModule.sync()
+		end
+	end
+	hub.Cleanup[#hub.Cleanup + 1] = function() if skillModule then skillModule.stop() skillModule = nil end end
+	local skillCard = mechPage:Card({ Title = "Skill speed", Icon = "zap", Side = "Right", Desc = "How fast these skills fly" })
+	for _, s in ipairs(skillCfg) do
+		skillCard:Toggle({ Title = s.title, Desc = s.desc, Flag = "sk_" .. s.id:lower(), Default = false,
+			Callback = function(on) skillOn[s.id] = on reconcileSkills() end,
+			Slider = { Flag = "sk_" .. s.id:lower() .. "_speed", Min = 0, Max = 1000, Step = 5, Default = s.speed,
+				Callback = function(v) s.speed = v if skillModule then skillModule.sync() end end } })
+	end
+
+	----- Graphics -----
+	-- Each setting changes properties on matching objects and remembers the game's values; switching it off puts
+	-- them back. New objects are handled as they appear.
+	local Lighting = game:GetService("Lighting")
+	local gfx = { on = {}, saved = {}, links = {}, scanning = 0 }
+	local gfxKeys = { "disablePostEffects", "disableShadows", "lowMaterials", "hideDamageNumbers", "hideDecalsTextures", "simpleWater", "lowMeshDetail" }
+	local function damageTarget(object)
+		local name = object.Name:lower()
+		if not (name:find("damage", 1, true) or name:find("dmg", 1, true) or name:find("hitnumber", 1, true)) then return end
+		if object.Name:upper() == "DAMAGETRACKER" or object:FindFirstAncestor("DAMAGETRACKER") then return end   -- Auto Perfect Block reads it
+		if object:IsA("BillboardGui") or object:IsA("SurfaceGui") or object:IsA("ScreenGui") then return "Enabled" end
+		if object:IsA("GuiObject") then return "Visible" end
+	end
+	local function wanted(object)
+		local on, desired = gfx.on, nil
+		local function want(property, value) desired = desired or {} desired[property] = value end
+		if object == Lighting and on.disableShadows then want("GlobalShadows", false) end
+		if on.disablePostEffects and object:IsA("PostEffect") then want("Enabled", false) end
+		if object:IsA("BasePart") then
+			if on.disableShadows then want("CastShadow", false) end
+			if on.lowMaterials then want("Material", Enum.Material.Plastic) want("Reflectance", 0) end
+			if on.lowMeshDetail and object:IsA("MeshPart") then want("RenderFidelity", Enum.RenderFidelity.Performance) end
+		end
+		if on.hideDecalsTextures and (object:IsA("Decal") or object:IsA("Texture")) then want("Transparency", 1) end
+		if on.simpleWater and object:IsA("Terrain") then want("WaterWaveSize", 0) want("WaterWaveSpeed", 0) want("WaterReflectance", 0) end
+		if on.hideDamageNumbers then
+			local property = damageTarget(object)
+			if property then want(property, false) end
+		end
+		return desired
+	end
+	local function restoreProperty(object, property)
+		local saved = gfx.saved[object]
+		if not saved or saved[property] == nil then return end
+		local original = saved[property]
+		saved[property] = nil
+		if not next(saved) then gfx.saved[object] = nil end
+		pcall(function() object[property] = original end)
+	end
+	local function gfxApply(object)
+		local desired = wanted(object)
+		local saved = gfx.saved[object]
+		if saved then
+			for property in pairs(saved) do if not desired or desired[property] == nil then restoreProperty(object, property) end end
+		end
+		if not desired then return end
+		for property, value in pairs(desired) do
+			local ok, current = pcall(function() return object[property] end)
+			if ok and current ~= value then
+				local s = gfx.saved[object] or {}
+				if s[property] == nil then s[property] = current end
+				gfx.saved[object] = s
+				if not pcall(function() object[property] = value end) then restoreProperty(object, property) end
+			end
+		end
+	end
+	local function gfxAny() for _, key in ipairs(gfxKeys) do if gfx.on[key] then return true end end return false end
+	local function gfxRoots()
+		local roots = { workspace, Lighting, LocalPlayer.PlayerGui }
+		return roots
+	end
+	local function gfxRefresh()
+		gfx.scanning += 1
+		local token = gfx.scanning
+		disconnectList(gfx.links)
+		if not gfxAny() then
+			for object, saved in pairs(gfx.saved) do for property in pairs(saved) do restoreProperty(object, property) end end
+			return
+		end
+		for _, root in ipairs(gfxRoots()) do watch(gfx.links, "Graphics", root.DescendantAdded, gfxApply) end
+		task.spawn(function()                                      -- in slices, so a big map does not freeze a frame
+			pcall(gfxApply, Lighting)
+			for object in pairs(gfx.saved) do                        -- settings switched off: put those values back first
+				if token ~= gfx.scanning then return end
+				pcall(gfxApply, object)
+			end
+			for _, root in ipairs(gfxRoots()) do
+				for index, object in ipairs(root:GetDescendants()) do
+					if token ~= gfx.scanning or not hub.Running then return end
+					pcall(gfxApply, object)
+					if index % 400 == 0 then task.wait() end
+				end
+			end
+		end)
+	end
+	hub.Cleanup[#hub.Cleanup + 1] = function()
+		table.clear(gfx.on)
+		gfx.scanning += 1
+		disconnectList(gfx.links)
+		for object, saved in pairs(gfx.saved) do for property in pairs(saved) do restoreProperty(object, property) end end
+	end
+
+	----- FPS drop fixes -----
+	-- Nothing is destroyed: objects are lifted out of the game (and put back) or have Enabled switched off (and back).
+	local fixes = {}
+	local function fixState(name)
+		local state = fixes[name]
+		if not state then state = { links = {}, hidden = {}, props = {} } fixes[name] = state end
+		return state
+	end
+	local function hideObject(state, object)
+		if state.hidden[object] or not object.Parent then return end
+		state.hidden[object] = object.Parent
+		object.Parent = nil
+	end
+	local function disableEnabled(state, object)
+		if state.props[object] then return end
+		local ok, current = pcall(function() return object.Enabled end)
+		if not ok then return end
+		local entry = { value = current }
+		state.props[object] = entry
+		pcall(function() object.Enabled = false end)
+		entry.link = object:GetPropertyChangedSignal("Enabled"):Connect(function()
+			if object.Enabled ~= false then entry.value = object.Enabled pcall(function() object.Enabled = false end) end
+		end)
+	end
+	local function stopFix(name)
+		local state = fixes[name]
+		if not state then return end
+		fixes[name] = nil
+		disconnectList(state.links)
+		for object, entry in pairs(state.props) do
+			if entry.link then entry.link:Disconnect() end
+			pcall(function() object.Enabled = entry.value end)
+		end
+		for object, home in pairs(state.hidden) do
+			if object.Parent == nil and (home == game or home:IsDescendantOf(game)) then pcall(function() object.Parent = home end) end
+		end
+	end
+	local function sliced(list, fn, alive)
+		task.spawn(function()
+			for index, object in ipairs(list) do
+				if not alive() then return end
+				pcall(fn, object)
+				if index % 300 == 0 then task.wait() end
+			end
+		end)
+	end
+	local fixStarters = {
+		susanooFix = function(state, alive)
+			local function check(model)
+				if model.Parent and model:FindFirstChild("fullsusanoo") then
+					local humanoid = model:FindFirstChildOfClass("Humanoid")
+					if humanoid then hideObject(state, humanoid) end
+				end
+			end
+			local function bind(folder)
+				watch(state.links, "Susanoo fix", folder.DescendantAdded, function(object)
+					local model = object
+					while model.Parent and model.Parent ~= folder do model = model.Parent end
+					if model.Parent == folder then check(model) end
+				end)
+				sliced(folder:GetChildren(), check, alive)
+			end
+			local folder = workspace:FindFirstChild("npc")
+			if folder then bind(folder) end
+			watch(state.links, "Susanoo fix", workspace.ChildAdded, function(object) if object.Name == "npc" then bind(object) end end)
+		end,
+		satoriFix = function(state, alive)
+			local function check(object)
+				if object.Parent and object:IsA("Model") and (object.Name == "enemyclone" or object.Name == "PClone") then hideObject(state, object) end
+			end
+			watch(state.links, "Satori fix", workspace.DescendantAdded, check)
+			sliced(workspace:GetDescendants(), check, alive)
+		end,
+		disableEffects = function(state, alive)
+			local function check(object) if object:IsA("BasePart") then hideObject(state, object) end end
+			local function bind(folder)
+				watch(state.links, "Disable effects", folder.DescendantAdded, check)
+				sliced(folder:GetDescendants(), check, alive)
+			end
+			local scripts = LocalPlayer:FindFirstChild("PlayerScripts")
+			local folder = scripts and scripts:FindFirstChild("EFFECTS")
+			if folder then bind(folder) end
+			if scripts then
+				watch(state.links, "Disable effects", scripts.ChildAdded, function(object) if object.Name == "EFFECTS" then bind(object) end end)
+			end
+		end,
+		disableClouds = function(state)
+			local terrain = workspace.Terrain
+			local function drop(object)
+				if object.Name == "Clouds" and object.Parent == terrain then disableEnabled(state, object)
+				elseif object.Name == "sky" and object.Parent == workspace then hideObject(state, object) end
+			end
+			local clouds, sky = terrain:FindFirstChild("Clouds"), workspace:FindFirstChild("sky")
+			if clouds then drop(clouds) end
+			if sky then drop(sky) end
+			watch(state.links, "Disable clouds", terrain.ChildAdded, function(object) task.defer(function() if fixes.disableClouds == state then drop(object) end end) end)
+			watch(state.links, "Disable clouds", workspace.ChildAdded, function(object) task.defer(function() if fixes.disableClouds == state then drop(object) end end) end)
+		end,
+		disableParticles = function(state, alive)
+			local function check(object)
+				if not object:IsA("ParticleEmitter") then return end
+				if object.Name == "dust3" or (object.Name == "fire" and object.Parent and object.Parent.Name == "BLACKFLAMES") then
+					disableEnabled(state, object)
+					pcall(function() object:Clear() end)
+				end
+			end
+			local function bind(folder)
+				watch(state.links, "Disable particles", folder.DescendantAdded, check)
+				sliced(folder:GetDescendants(), check, alive)
+			end
+			local folder = workspace:FindFirstChild("projectileparent")
+			if folder then bind(folder) end
+			watch(state.links, "Disable particles", workspace.ChildAdded, function(object) if object.Name == "projectileparent" then bind(object) end end)
+		end,
+	}
+	local function setFix(name, on)
+		stopFix(name)
+		if not on then return end
+		local state = fixState(name)
+		local ok, err = pcall(fixStarters[name], state, function() return hub.Running and fixes[name] == state end)
+		if not ok then hubError(name, err) stopFix(name) end
+	end
+	hub.Cleanup[#hub.Cleanup + 1] = function() for name in pairs(fixes) do stopFix(name) end end
+
+	local GraphicsPage = Tabs.Visuals:Page("Graphics")
+	local gfxCard = GraphicsPage:Card({ Title = "Graphics", Icon = "monitor" })
+	for _, item in ipairs({
+		{ "disablePostEffects", "Disable post effects", "Blur, bloom nd sun rays" },
+		{ "disableShadows", "Disable shadows", "Lighting nd part shadows" },
+		{ "lowMaterials", "Low materials", "Simpler surfaces" },
+		{ "hideDamageNumbers", "Hide damage numbers", "No floating dmg numbers" },
+		{ "hideDecalsTextures", "Hide decals / textures", "Plain surfaces" },
+		{ "simpleWater", "Simple water", "No waves or reflections" },
+		{ "lowMeshDetail", "Low mesh detail", "Cheaper meshes" },
+	}) do
+		gfxCard:Toggle({ Title = item[2], Desc = item[3], Flag = "gx_" .. item[1]:lower(), Default = false,
+			Callback = function(on) gfx.on[item[1]] = on or nil gfxRefresh() end })
+	end
+	local fixCard = GraphicsPage:Card({ Title = "FPS drop fixes", Icon = "gauge", Side = "Right" })
+	for _, item in ipairs({
+		{ "susanooFix", "Susanoo FPS fix", "Full susanoo npcs (boss farm skips em too)" },
+		{ "satoriFix", "Satori FPS fix", "Removes satori clones" },
+		{ "disableEffects", "Disable effects", "Da game's effect parts" },
+		{ "disableClouds", "Disable clouds", "Clouds nd sky" },
+		{ "disableParticles", "Disable particles", "Dust nd black flames" },
+	}) do
+		fixCard:Toggle({ Title = item[2], Desc = item[3], Flag = "fx_" .. item[1]:lower(), Default = false,
+			Callback = function(on) setFix(item[1], on) end })
+	end
+
+	----- Outfit -----
+	-- Cloak and accessory slots through the same remote as the colours: startevent:FireServer(slot, "<prefix><number>").
+	-- The slot values are read from statz.character (acc1 = cloak, acc2-acc4 = accessories); 0 = nothing worn.
+	local outfitSlots = {
+		{ key = "cloak", title = "Cloak", slot = "acc1", prefix = "cloak", max = 362 },
+		{ key = "acc1", title = "Accessory #1", slot = "acc2", prefix = "access", max = 183 },
+		{ key = "acc2", title = "Accessory #2", slot = "acc3", prefix = "access", max = 183 },
+		{ key = "acc3", title = "Accessory #3", slot = "acc4", prefix = "access", max = 183 },
+	}
+	local function outfitNumber(prefix, raw)
+		raw = tostring(raw or "")
+		if raw == "" then return 0 end
+		local n = tonumber(raw:match("^" .. prefix .. "(%d+)$")) or tonumber(raw:match("^(%d+)$"))
+		if not n then return nil end
+		n = math.max(0, math.floor(n))
+		if prefix == "access" and n <= 1 then return 0 end                 -- the game's empty accessory is access1
+		return n
+	end
+	local function currentOutfit(item)
+		local st = statz()
+		local folder = st and st:FindFirstChild("character")
+		local value = folder and folder:FindFirstChild(item.slot)
+		return value and value:IsA("ValueBase") and outfitNumber(item.prefix, value.Value) or nil
+	end
+	local function outfitValue(item, n)
+		if n <= 0 then return item.prefix == "access" and "access1" or "" end
+		return item.prefix .. n
+	end
+	local outfitPending = {}
+	local function sendOutfit(item, n)
+		local remote = LocalPlayer:FindFirstChild("startevent")
+		if not (remote and remote:IsA("RemoteEvent")) then return false end
+		return pcall(function() remote:FireServer(item.slot, outfitValue(item, n)) end)
+	end
+	local outfitCard = colorsPage:Card({ Title = "Outfit", Icon = "shirt", Side = "Right", Desc = "0 = nothin worn" })
+	local outfitLive = { on = true }
+	outfitCard:Toggle({ Title = "Apply while sliding", Desc = "Sends it as soon as u stop", Flag = "of_live", Default = true,
+		Callback = function(on) outfitLive.on = on end })
+	local outfitSliders, outfitReady = {}, false
+	for _, item in ipairs(outfitSlots) do
+		item.value = currentOutfit(item)
+		outfitSliders[item.key] = outfitCard:Slider({ Title = item.title, Min = 0, Max = item.max, Step = 1, Default = currentOutfit(item) or 0,
+			Callback = function(v)
+				item.value = v
+				if not (outfitReady and outfitLive.on) then return end
+				local token = {}
+				outfitPending[item.key] = token
+				task.delay(0.4, function()                                -- one send after the slider settles
+					if outfitPending[item.key] == token and hub.Running then outfitPending[item.key] = nil sendOutfit(item, v) end
+				end)
+			end })
+	end
+	task.defer(function() outfitReady = true end)
+	local outfitRow = outfitCard:Row()
+	outfitRow:Button({ Title = "Apply all", Style = "Primary", Callback = function()
+		local sent = 0
+		for _, item in ipairs(outfitSlots) do
+			if item.value ~= nil and sendOutfit(item, item.value) then sent += 1 end
+		end
+		notify("Outfit", sent > 0 and "Outfit sent" or "Nothing to send", "shirt")
+	end })
+	outfitRow:Button({ Title = "Read current", Callback = function()
+		for _, item in ipairs(outfitSlots) do
+			local n = currentOutfit(item)
+			if n then item.value = n pcall(function() outfitSliders[item.key]:Set(n, true) end) end
+		end
+	end })
+end
+
+Window:SettingsTab({ Simple = true, Icon = false })   -- (no icons in the sidebar)
 Window.Config:LoadAutoLoad()
 for index, fn in ipairs(hub.AfterAutoLoad or {}) do
 	local ok, err = pcall(fn)
