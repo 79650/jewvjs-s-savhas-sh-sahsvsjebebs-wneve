@@ -3913,29 +3913,26 @@ do
 			if d:IsA("BasePart") then
 				local part = previewPart(d, model)
 				local color = part and (animated[part] or colors[part])
-				if color then
-					pcall(function() d.Color = color end)
-					-- a textured mesh or a SurfaceAppearance draws over the part colour: tint those too (a hair piece whose
-					-- mesh carries a texture shows its colour through the mesh's VertexColor, not the part's Color)
-					for _, look in ipairs(d:GetChildren()) do
-						if look:IsA("SurfaceAppearance") then
-							pcall(function() look.Color = color end)
-						elseif look:IsA("SpecialMesh") and look.TextureId ~= "" then
-							pcall(function() look.VertexColor = Vector3.new(color.R, color.G, color.B) end)
-						end
-					end
-				end
+				if color then pcall(function() d.Color = color end) end
 			elseif d:IsA("BodyColors") then
 				d:Destroy()                                           -- (it would paint the body over our colour)
 			end
 		end
 	end
-	local previewOf, readColors
+	-- the preview takes your character again when it changes, and when its Customize pieces change (the game adds
+	-- Hair2's hair a moment after the character spawns, so a copy taken right away has only the first hair)
+	local previewOf, previewPieces, readColors
+	local function piecesOf(character)
+		local customize = character and character:FindFirstChild("Customize")
+		return customize and #customize:GetDescendants() or 0
+	end
 	loop("Look preview", 1, whenVisible(card.frame, function()
 		local character = LocalPlayer.Character
-		if character ~= previewOf then
-			previewOf = character
-			if readColors then readColors() end                   -- (your saved colours, read again for each new character)
+		local pieces = piecesOf(character)
+		if character ~= previewOf or pieces ~= previewPieces then
+			-- (your saved colours, read again for each new character; a picked colour stays while only the pieces change)
+			if character ~= previewOf and readColors then readColors() end
+			previewOf, previewPieces = character, pieces
 			preview:SetObject(character)
 			paintPreview()
 		end
