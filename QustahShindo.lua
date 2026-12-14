@@ -2686,7 +2686,32 @@ do
 			if v then writefile(mentorAutoFile, "1") queueHub() elseif isfile(mentorAutoFile) then delfile(mentorAutoFile) end
 		end)
 	end })
-	mentorCard:Button({ Title = "Kenjutsu training", Icon = "sword", Callback = function() fire("trainkenmaster") end })
+	-- Kenjutsu training: each kenjutsu slot trains its style up to 5 (statz.genkailevel["<style>trainer"].exp), as the
+	-- game's own Train buttons check; slot 2 needs the second kenjutsu slot (statz.unlocked.kenjutsuslot2)
+	local kenjutsu = {}                                         -- (one local: this block is near Lua's 200-local limit)
+	function kenjutsu.training(slot)
+		local st = statz()
+		local style = st and st:FindFirstChild(slot == 2 and "breathingstyle2" or "breathingstyle")
+		local code = style and style.Value or ""
+		if code == "" then return nil end
+		local levels = st:FindFirstChild("genkailevel")
+		local trainer = levels and levels:FindFirstChild(code .. "trainer")
+		local exp, maxExp = trainer and trainer:FindFirstChild("exp"), trainer and trainer:FindFirstChild("maxexp")
+		return code, exp and tonumber(exp.Value) or 0, maxExp and tonumber(maxExp.Value) or 5
+	end
+	function kenjutsu.train(slot)
+		local code, exp = kenjutsu.training(slot)
+		if not code then return notify("Kenjutsu", "No kenjutsu in slot " .. slot, "triangle-alert", "warning") end
+		if exp >= 5 then return notify("Kenjutsu", toLabel(code) .. " is already maxed", "triangle-alert", "warning") end
+		fire(slot == 2 and "trainkenmaster2" or "trainkenmaster")
+	end
+	function kenjutsu.hasSecond()
+		local st = statz()
+		return st and st:FindFirstChild("unlocked") and st.unlocked:FindFirstChild("kenjutsuslot2") ~= nil
+	end
+	mentorCard:Button({ Title = "Kenjutsu training", Icon = "sword", Callback = function() kenjutsu.train(1) end })
+	kenjutsu.button2 = mentorCard:Button({ Title = "Kenjutsu training 2", Icon = "sword", Callback = function() kenjutsu.train(2) end })
+	kenjutsu.button2:SetVisible(kenjutsu.hasSecond())
 	local taskNames = { punch = "Push-ups", tree = "Tree jumps", shoot = "Accuracy", deflect = "Deflecting", boss = "Boss" }
 	local function clock(seconds) return string.format("%d:%02d", math.floor(seconds / 3600), math.floor(seconds % 3600 / 60)) end
 	liveStatus(mentorCard, "Mentor", function()
@@ -2723,6 +2748,8 @@ do
 		end })
 	local mentorRows = {}
 	for _, name in ipairs(mentors) do mentorRows[name] = progressCard:Info({ Title = name, Value = "-", Dot = "muted" }) end
+	kenjutsu.rows = { progressCard:Info({ Title = "Kenjutsu", Value = "-", Dot = "muted" }),
+		progressCard:Info({ Title = "Kenjutsu 2", Value = "-", Dot = "muted" }) }
 	local todayHead = progressCard:HeaderText({ Text = "" })
 	-- the running training: min / max (the server's count), time left in s, and its "Starting in" text while it counts down
 	local function missionAmounts()
@@ -2758,6 +2785,15 @@ do
 			end
 		end
 		todayHead:Set(folder and ("Today " .. todayTotal) or "")
+		local second = kenjutsu.hasSecond()
+		kenjutsu.button2:SetVisible(second)
+		kenjutsu.rows[2]:SetVisible(second)
+		for slot, row in ipairs(kenjutsu.rows) do
+			local code, exp, maxExp = kenjutsu.training(slot)
+			local maxed = code and exp >= 5                          -- (the game's own limit, whatever maxexp says)
+			row:Set(code and (toLabel(code) .. " · " .. (maxed and "Maxed" or (exp .. "/" .. maxExp))) or "None")
+			row:SetDot(not code and "muted" or (maxed and "success" or "accent"))
+		end
 		local amount, maxAmount = missionAmounts()
 		missionActive = amount ~= nil
 		if amount then
@@ -2867,19 +2903,27 @@ do
 	----- Daily -----
 	local autoDailyCard = DailyPage:Card({ Title = "Auto daily", Icon = "repeat", Side = "Left" })
 	autoDailyCard:HeaderButton({ Title = "Claim all", Callback = function()      -- claims every daily and main mission
+		-- a quest worth claiming: not claimed yet and, when the game says how far it is, finished (as the game's own
+		-- Claim buttons check before sending)
+		local function claimable(q)
+			local claimed, amount, maxAmount = q:FindFirstChild("claim"), q:FindFirstChild("amount"), q:FindFirstChild("maxamount")
+			if claimed and claimed:IsA("BoolValue") and claimed.Value then return false end
+			if amount and maxAmount and tonumber(amount.Value) and tonumber(maxAmount.Value) then return amount.Value >= maxAmount.Value end
+			return true
+		end
 		local st = statz()
 		local m = st and st:FindFirstChild("mission")
 		if m then
 			for i = 1, 14 do
 				local q = m:FindFirstChild("dailyquest" .. i)
-				if q then fire("claim", q) end
+				if q and claimable(q) then fire("claim", q) end
 			end
 		end
+		-- every main mission the game has, the event fights (fightpain, fightforged, fightshindai...) included
 		local mm = st and st:FindFirstChild("mainmission")
 		if mm then
-			for _, n in ipairs({ "arena", "arenax", "conquest", "masterelement", "masterkg", "resetbounty", "resetlegend", "shindowar", "storymissions", "warmode", "tournament" }) do
-				local q = mm:FindFirstChild(n)
-				if q then fire("claim2", q) end
+			for _, q in ipairs(mm:GetChildren()) do
+				if claimable(q) then fire("claim2", q) end
 			end
 		end
 		notify("Missions", "Requested daily and main mission rewards", "gift")
@@ -4221,6 +4265,44 @@ local loadButton = PickCard:Button({ Title = "Load this moveset", Style = "Prima
 	notify("Movesets", "Loaded slot " .. n, "download")
 end })
 
+-- someone else's moves onto your keys: only the ones you have unlocked, on the keys the game lets you put a jutsu
+-- on, sent the way the game's own Equip does (equipjutsu, key, the jutsu's module)
+local copyKeys = { "r", "t", "y", "f", "g", "h", "v", "b", "n" }
+local function findMove(code)
+	local saber = ReplicatedStorage:FindFirstChild("saber")
+	local powers = saber and saber:FindFirstChild("powers")
+	local found = powers and powers:FindFirstChild(code)
+	if found then return found end
+	local aj = ReplicatedStorage:FindFirstChild("alljutsu")
+	for _, d in ipairs(aj and aj:GetDescendants() or {}) do
+		if d.Name == code and d:IsA("ModuleScript") then return d end
+	end
+	return nil
+end
+local current
+local copyButton = PickCard:Button({ Title = "Copy these moves to me", Style = "Primary", Hold = 1, Callback = function()
+	local st = statz()
+	local unlocked, myKeys = st and st:FindFirstChild("unlocked"), st and st:FindFirstChild("keys")
+	local from = current
+	if not (from and unlocked and myKeys) then return end
+	local copied, missing = 0, {}
+	for _, k in ipairs(copyKeys) do
+		local code = from[k]
+		if type(code) == "string" and code ~= "" and valueIn(myKeys, k) ~= code then
+			local move = unlocked:FindFirstChild(code) and findMove(code)
+			if move then
+				fire("equipjutsu", k, move)
+				copied += 1
+				task.wait(0.25)
+			else
+				missing[#missing + 1] = moveLabel(code)
+			end
+		end
+	end
+	notify("Movesets", (copied == 0 and "Nothing to copy" or (copied .. " move" .. (copied == 1 and "" or "s") .. " copied"))
+		.. (#missing > 0 and (" · u don't have " .. table.concat(missing, ", ")) or ""), "copy", #missing > 0 and "warning" or nil)
+end })
+
 local MovesCard = MovesetPage:Card({ Title = "Moves", Icon = "keyboard", Side = "Right" })
 local movesTable
 movesTable = MovesCard:Table({ Height = 250, Sortable = false, Columns = { { Title = "Key", Width = 0.3 }, "Move" }, Items = {},
@@ -4232,7 +4314,6 @@ buildTable = BuildCard:Table({ Height = 124, Sortable = false, Columns = { { Tit
 local buildMetrics = BuildCard:Metrics({ Items = { { Title = "Kenjutsu", Value = "-" }, { Title = "Kenjutsu 2", Value = "-" }, { Title = "Style", Value = "-" } } })
 local throwInfo = BuildCard:Info({ Title = "Throwables", Value = "-" })
 
-local current
 local refreshMoves = liveTable(movesTable, function()
 	local rows = {}
 	if current then
@@ -4259,6 +4340,7 @@ local function refreshMoveset()
 	local slot = tonumber(shown.view) ~= nil
 	saveButton:SetVisible(mine and slot)
 	loadButton:SetVisible(mine and slot and current ~= nil)
+	copyButton:SetVisible(not mine and current ~= nil)
 	local who = shown.player == LocalPlayer and "You" or (shown.player and shown.player.DisplayName or "?")
 	status:Set(why and (who .. ": " .. why) or (who .. " · " .. (shown.view == "Now" and "now" or ("save " .. shown.view))))
 	status:SetDot(why and "warning" or "success")
