@@ -3943,7 +3943,7 @@ do
 		setGroup("hair", rainbowOn and rainbowParts ~= "Body")
 		setGroup("body", rainbowOn and rainbowParts ~= "Hair")
 	end
-	local rb = colorsPage:Card({ Title = "Rainbow", Icon = "rainbow", Side = "Left" })
+	local rb = colorsPage:Card({ Title = "Rainbow", Icon = "rainbow", Side = "Right" })          -- (above Outfit)
 	rb:HeaderSwitch({ Flag = "cc_rb", Default = false, Callback = function(on) rainbowOn = on syncRainbow() end })
 	rb:Segment({ Title = "Parts", Flag = "cc_rb_parts", Items = { "Hair", "Body", "Both" }, Default = "Both", Style = "Pills",
 		Callback = function(v) rainbowParts = v syncRainbow() end })
@@ -5139,11 +5139,12 @@ do
 		if not (remote and remote:IsA("RemoteEvent")) then return false end
 		return pcall(function() remote:FireServer(item.slot, outfitValue(item, n)) end)
 	end
-	-- Outfit: the four slots as boxes (what is on each: "#12", or None); click one to pick it, set its number, then Put on
-	-- (or Take off: 0)
+	-- Outfit: the four slots as boxes (what is on each: "#12", or None); click one to pick it (it stays lit), set its
+	-- number, then Put on (or Take off: 0)
 	local outfitCard = colorsPage:Card({ Title = "Outfit", Icon = "shirt", Side = "Right" })
 	local pickedSlot, pick = 1, nil
-	local slots = outfitCard:Slots({ Count = #outfitSlots, Columns = 2, Empty = "None", Callback = function(index) pick(index) end,
+	local slots = outfitCard:Slots({ Count = #outfitSlots, Columns = 2, Empty = "None", Selectable = true, Default = 1,
+		Callback = function(index) pick(index) end,
 		Titles = { outfitSlots[1].title, outfitSlots[2].title, outfitSlots[3].title, outfitSlots[4].title },
 		Get = function(index)
 			local n = currentOutfit(outfitSlots[index])
