@@ -3814,8 +3814,8 @@ do
 end
 
 ----- Character colors -----
--- Layout B: Character colors (a 3D preview of you, then one colour box per part - Hair, Body, Beard - with Apply all /
--- Read current), Rainbow (its switch in the title, which parts, how fast), and Outfit on the right (its four slots as
+-- Layout B: Character colors (a 3D preview of you, then one colour box per part - Hair, Body, Beard - each with its own
+-- Apply while changed, and Reset), Rainbow (its switch in the title, which parts, how fast), and Outfit on the right (its four slots as
 -- boxes, the number for the picked one, Put on / Take off).
 -- Colours go through the game's own remote: startevent:FireServer(part, "r,g,b") with values 0-1. Rainbow cycles the
 -- hue on a timer; turning it off (or unloading) puts back the colours you had before.
@@ -3940,36 +3940,41 @@ do
 		end
 	end))
 
+	-- each row gets its own Apply, shown only while the picked colour differs from the one you have
+	local function sameColor(a, b) return a ~= nil and b ~= nil and a:ToHex() == b:ToHex() end
+	local function updateAction(key)
+		local picker = pickers[key]
+		if picker then picker:ShowAction(not rainbow[groupOf(key)] and colors[key] ~= nil and not sameColor(colors[key], currentColor(key))) end
+	end
 	for _, part in ipairs(parts) do
 		colors[part.key] = currentColor(part.key)
-		pickers[part.key] = card:ColorPicker({ Title = part.title, Default = colors[part.key] or Color3.new(1, 1, 1), Callback = function(color)
-			if not animated[part.key] then colors[part.key] = color paintPreview() end
-		end })
+		pickers[part.key] = card:ColorPicker({ Title = part.title, Default = colors[part.key] or Color3.new(1, 1, 1),
+			Action = { Title = "Apply", Callback = function()
+				local color = colors[part.key]
+				if rainbow[groupOf(part.key)] then
+					notify("Character colors", "Turn the rainbow off first", "triangle-alert", "warning")
+				elseif color and sendColor(part.key, color) then
+					pickers[part.key]:ShowAction(false)
+					notify("Character colors", part.title .. " color sent", "palette")
+					task.delay(1.5, function() previewOf = nil end)   -- (the preview takes your character again, as the game dressed it)
+				else
+					notify("Character colors", "Could not send the color", "triangle-alert", "warning")
+				end
+			end },
+			Callback = function(color)
+				if not animated[part.key] then colors[part.key] = color paintPreview() updateAction(part.key) end
+			end })
 	end
-	local colorRow = card:Row()
-	colorRow:Button({ Title = "Apply all", Style = "Primary", Callback = function()
-		local sent, skipped = 0, 0
-		for _, part in ipairs(parts) do
-			local color = colors[part.key] or currentColor(part.key)
-			if rainbow[groupOf(part.key)] then
-				skipped += 1
-			elseif color and sendColor(part.key, color) then
-				sent += 1
-			end
-		end
-		if sent > 0 then
-			notify("Character colors", "Colors sent" .. (skipped > 0 and " (rainbow parts skipped)" or ""), "palette")
-			task.delay(1.5, function() previewOf = nil end)       -- (the preview takes your character again, as the game dressed it)
-		else notify("Character colors", skipped > 0 and "Turn the rainbow off first" or "Could not send the colors", "triangle-alert", "warning") end
-	end })
+	-- Reset: back to the colours the game has saved for you (drops the picks you have not applied)
 	function readColors()
 		for _, part in ipairs(parts) do
 			local color = not animated[part.key] and currentColor(part.key)
 			if color then colors[part.key] = color pickers[part.key]:Set(color, true) end
+			updateAction(part.key)
 		end
 		paintPreview()
 	end
-	colorRow:Button({ Title = "Read current", Callback = function() readColors() end })
+	card:Button({ Title = "Reset", Callback = function() readColors() end })
 
 	-- Rainbow: on / off in the title, which parts (Hair = hair and beard, Body = skin, Both), how often it changes
 	local function restoreGroup(group)
@@ -3997,6 +4002,7 @@ do
 		else
 			restoreGroup(group)
 		end
+		for _, part in ipairs(groups[group]) do updateAction(part) end
 	end
 	local function syncRainbow()
 		setGroup("hair", rainbowOn and rainbowParts ~= "Body")
