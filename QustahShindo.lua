@@ -4154,6 +4154,125 @@ refreshShopNow = liveTable(shopTable, function()
 end)
 refreshShopNow()
 
+----- Loadout › Movesets: anyone's moveset in this server (what is on their keys, their elements, bloodlines,
+-- kenjutsu, style), now or in one of their saved movesets, and your own saves (the game's Movesets tab: 5 slots,
+-- 2-5 need the Bloodline Bag; saveloadout / loadloadout)
+do
+local MovesetPage = Tabs.Loadout:Page("Movesets", { Compact = true })
+local keyOrder = { "r", "t", "y", "f", "g", "h", "c", "v", "b", "n", "z", "wep", "wep2", "wep3" }
+local keyTitles = { wep = "Weapon 1", wep2 = "Weapon 2", wep3 = "Weapon 3" }
+local shown = { player = LocalPlayer, view = "Now" }             -- whose moveset, and which: "Now" or a save "1".."5"
+local function moveLabel(code)
+	if type(code) ~= "string" or code == "" then return "Empty" end
+	local aj = ReplicatedStorage:FindFirstChild("alljutsu")
+	return labelFor(code, aj and aj:FindFirstChild(code))
+end
+local function valueIn(folder, name)
+	local v = folder and folder:FindFirstChild(name)
+	if v and v:IsA("ValueBase") then return v.Value end
+	return nil
+end
+-- what the shown moveset holds, by name (r, t... element1, kg1, breathingstyle, fightingstyle, throwable...), or nil
+-- and why not
+local function movesetNow()
+	local plr = shown.player
+	local st = plr and plr.Parent and plr:FindFirstChild("statz")
+	if not st then return nil, "Not in the server" end
+	local out = {}
+	if shown.view == "Now" then
+		local keys, main, sword = st:FindFirstChild("keys"), st:FindFirstChild("main"), st:FindFirstChild("sword")
+		if not keys then return nil, "The game doesn't share this" end
+		for _, k in ipairs(keyOrder) do out[k] = valueIn(keys, k) end
+		for i = 1, 4 do out["element" .. i], out["kg" .. i] = valueIn(main, "element" .. i), valueIn(main, "kg" .. i) end
+		for _, n in ipairs({ "breathingstyle", "breathingstyle2", "fightingstyle" }) do out[n] = valueIn(st, n) end
+		out.throwable, out.throwable2 = valueIn(sword, "throwable"), valueIn(sword, "throwable2")
+		return out
+	end
+	local saves = st:FindFirstChild("movesetsaving")
+	local save = saves and saves:FindFirstChild("save" .. shown.view)
+	if not save then return nil, "The game doesn't share this" end
+	if valueIn(save, "saved") == false then return nil, "Save " .. shown.view .. " is empty" end
+	for _, v in ipairs(save:GetChildren()) do if v:IsA("ValueBase") then out[v.Name] = v.Value end end
+	return out
+end
+
+local PickCard = MovesetPage:Card({ Title = "Player", Icon = "users", Desc = "Whose moveset to show" })
+local status = PickCard:Label({ Text = "", Dot = "success", AutoHide = true })
+PickCard:PlayerList({ Multi = false, IncludeSelf = true, Height = 150, Callback = function(id)
+	shown.player = (id and Players:GetPlayerByUserId(id)) or LocalPlayer
+end })
+PickCard:Segment({ Title = "Moveset", Items = { "Now", "1", "2", "3", "4", "5" }, Default = "Now", Style = "Pills", Callback = function(v)
+	shown.view = v
+end })
+-- your own saves: the game's Movesets tab
+local saveButton = PickCard:Button({ Title = "Save my moveset here", Callback = function()
+	local n = tonumber(shown.view)
+	if not n then return end
+	if n ~= 1 and not (LocalPlayer:FindFirstChild("gamepasses") and LocalPlayer.gamepasses:FindFirstChild("genkaibag")) then
+		return notify("Movesets", "Slots 2-5 need da Bloodline Bag", "triangle-alert", "warning")
+	end
+	fire("saveloadout", n)
+	notify("Movesets", "Saved ur moveset to slot " .. n, "save")
+end })
+local loadButton = PickCard:Button({ Title = "Load this moveset", Style = "Primary", Hold = 1, Callback = function()
+	local n = tonumber(shown.view)
+	if not n then return end
+	fire("loadloadout", n)
+	notify("Movesets", "Loaded slot " .. n, "download")
+end })
+
+local MovesCard = MovesetPage:Card({ Title = "Moves", Icon = "keyboard", Side = "Right" })
+local movesTable
+movesTable = MovesCard:Table({ Height = 250, Sortable = false, Columns = { { Title = "Key", Width = 0.3 }, "Move" }, Items = {},
+	RowColor = function(row, index) return rowLit(movesTable)(row, index) end })
+local BuildCard = MovesetPage:Card({ Title = "Build", Icon = "layers" })
+local buildTable
+buildTable = BuildCard:Table({ Height = 124, Sortable = false, Columns = { { Title = "Slot", Width = 0.16 }, "Element", "Bloodline" }, Items = {},
+	RowColor = function(row, index) return rowLit(buildTable)(row, index) end })
+local buildMetrics = BuildCard:Metrics({ Items = { { Title = "Kenjutsu", Value = "-" }, { Title = "Kenjutsu 2", Value = "-" }, { Title = "Style", Value = "-" } } })
+local throwInfo = BuildCard:Info({ Title = "Throwables", Value = "-" })
+
+local current
+local refreshMoves = liveTable(movesTable, function()
+	local rows = {}
+	if current then
+		for _, k in ipairs(keyOrder) do
+			local code = current[k]
+			if not (k:find("^wep") and (code == nil or code == "")) then         -- empty weapon keys are left out
+				rows[#rows + 1] = { keyTitles[k] or k:upper(), moveLabel(code) }
+			end
+		end
+	end
+	return rows
+end)
+local refreshBuild = liveTable(buildTable, function()
+	local rows = {}
+	if current then
+		for i = 1, 4 do rows[i] = { tostring(i), moveLabel(current["element" .. i]), moveLabel(current["kg" .. i]) } end
+	end
+	return rows
+end)
+local function refreshMoveset()
+	local why
+	current, why = movesetNow()
+	local mine = shown.player == LocalPlayer
+	local slot = tonumber(shown.view) ~= nil
+	saveButton:SetVisible(mine and slot)
+	loadButton:SetVisible(mine and slot and current ~= nil)
+	local who = shown.player == LocalPlayer and "You" or (shown.player and shown.player.DisplayName or "?")
+	status:Set(why and (who .. ": " .. why) or (who .. " · " .. (shown.view == "Now" and "now" or ("save " .. shown.view))))
+	status:SetDot(why and "warning" or "success")
+	refreshMoves()
+	refreshBuild()
+	buildMetrics:Set("Kenjutsu", current and moveLabel(current.breathingstyle) or "-")
+	buildMetrics:Set("Kenjutsu 2", current and moveLabel(current.breathingstyle2) or "-")
+	buildMetrics:Set("Style", current and moveLabel(current.fightingstyle) or "-")
+	throwInfo:Set(current and (moveLabel(current.throwable) .. ", " .. moveLabel(current.throwable2)) or "-")
+end
+refreshMoveset()
+cardLoop("Movesets", MovesCard, 1, refreshMoveset)
+end
+
 -- (the game changes slots too, e.g. a spin or the 4-hour shop rolling over: read them again now and then)
 task.spawn(function()
 	while hub.Running do
