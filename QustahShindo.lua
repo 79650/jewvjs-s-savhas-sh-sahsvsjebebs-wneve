@@ -1537,7 +1537,9 @@ FovCard:Slider({ Title = "Radius", Flag = "fov_radius", Min = 10, Max = 600, Def
 -- quick colours; the picker in "FOV style" holds the saved colour (any colour, with transparency), the swatches only set it
 local fovColorOrder = FovCard:_order()
 FovCard:Segment({ Title = "Origin", Flag = "fov_origin", Items = { "Mouse", "Center" }, Default = "Mouse", Callback = function(v) settings.FOV_Origin = v end })
-FovStyle:Slider({ Title = "Sides", Flag = "fov_sides", Min = 3, Max = 64, Default = 64, Callback = set("FOV_Sides") })
+-- Sides: 3-64 one by one, then one more step straight to 100 (a perfect circle even at the largest radius)
+FovStyle:Slider({ Title = "Sides", Flag = "fov_sides", Min = 3, Max = 65, Default = 64, Labels = { [65] = "100" },
+    Callback = function(v) settings.FOV_Sides = v >= 65 and 100 or v end })
 FovStyle:Slider({ Title = "Thickness", Flag = "fov_thick", Min = 1, Max = 5, Default = 1, Callback = set("FOV_Thick") })
 FovCard:ColorChoice({ Order = fovColorOrder, PickerCard = FovStyle,
     Swatches = { Title = "Color", Style = "Dots", Default = "White", Items = {
