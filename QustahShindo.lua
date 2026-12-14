@@ -3915,9 +3915,14 @@ do
 				local color = part and (animated[part] or colors[part])
 				if color then
 					pcall(function() d.Color = color end)
-					-- a SurfaceAppearance draws over the part colour: tint it too
+					-- a textured mesh or a SurfaceAppearance draws over the part colour: tint those too (a hair piece whose
+					-- mesh carries a texture shows its colour through the mesh's VertexColor, not the part's Color)
 					for _, look in ipairs(d:GetChildren()) do
-						if look:IsA("SurfaceAppearance") then pcall(function() look.Color = color end) end
+						if look:IsA("SurfaceAppearance") then
+							pcall(function() look.Color = color end)
+						elseif look:IsA("SpecialMesh") and look.TextureId ~= "" then
+							pcall(function() look.VertexColor = Vector3.new(color.R, color.G, color.B) end)
+						end
 					end
 				end
 			elseif d:IsA("BodyColors") then
