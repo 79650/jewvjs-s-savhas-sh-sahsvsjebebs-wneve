@@ -4,8 +4,9 @@
 local rawLink = "https://raw.githubusercontent.com/79650/jewvjs-s-savhas-sh-sahsvsjebebs-wneve/refs/heads/main/QustahShindo.lua"
 
 local env = (getgenv and getgenv()) or _G
--- the code queued for teleports: always the latest hub from GitHub
-local function reloadSource() return ("loadstring(game:HttpGet(%q, true))()"):format(rawLink) end
+-- the code queued for teleports: always the latest hub from GitHub (the ?t= query, new each time, skips GitHub's and
+-- the executor's 5-minute cache of the raw file, so a fresh push is picked up on the very next teleport)
+local function reloadSource() return ('loadstring(game:HttpGet(%q .. "?t=" .. os.time(), true))()'):format(rawLink) end
 
 if game.GameId ~= 1511883870 then                               -- Shindo Life only
 	warn("Qustāh Shindo: this game is not Shindo Life, script not loaded")
@@ -75,7 +76,8 @@ if workspace:FindFirstChild("bossbattle") and canReadMentor and autoMentor then
 	return
 end
 
--- the query string skips executor and CDN caches, so a fresh start always gets the latest lib (and its icon sheet)
+-- the ?t= query skips executor and CDN caches, so a fresh start always gets the latest lib (and its icon sheet);
+-- the Shindo files, Auto Spin RELL and the hub's own teleport reload are fetched the same way
 local Lib = loadstring(game:HttpGet("https://raw.githubusercontent.com/79650/gwanjkcdsjawbdnjascdas-ui-lib/refs/heads/main/qustah-ui-lib/dist/qustah-ui-lib.lua?t=" .. tostring(os.time()), true))()
 ----- Shindo files -----
 -- The ESP (bar presets, the panels, the menu preview) and the teleport locations live in their own raw files, next
@@ -87,7 +89,7 @@ local fileErrors = {}
 local function loadShindoFile(name, valid, ...)
     local args = table.pack(...)
     local ok, result = pcall(function()
-        local chunk, err = loadstring(game:HttpGet(shindoFiles .. name, true))
+        local chunk, err = loadstring(game:HttpGet(shindoFiles .. name .. "?t=" .. os.time(), true))
         if not chunk then error(err, 0) end
         local value = chunk()
         if type(value) == "function" then value = value(table.unpack(args, 1, args.n)) end
@@ -3301,7 +3303,7 @@ if Tabs.Spin then                                                 -- main menu o
 		queuePermission(rellStopFile, not env.RELL_NOQUEUE)
 		env.RELLOpening = true
 		env.RELL_BOOT_CANCEL = false
-		local okGet, src = pcall(function() return game:HttpGet(rellLink, true) end)
+		local okGet, src = pcall(function() return game:HttpGet(rellLink .. "?t=" .. os.time(), true) end)
 		if not hub.Running or env.RELL_BOOT_CANCEL then
 			env.RELLOpening = false
 			return false
