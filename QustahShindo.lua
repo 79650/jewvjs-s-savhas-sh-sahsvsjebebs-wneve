@@ -3890,7 +3890,9 @@ do
 		RightLowerLeg = true, RightFoot = true }
 	local function previewPart(part, model)
 		if bodyParts[part.Name] and part.Parent == model then return "skin" end
-		-- the hair pieces: everything under Customize.Hair / Customize.Hair2 (and any other Hair* there)
+		-- the hair pieces: everything under Customize.Hair / Customize.Hair2 (and any other Hair* there), and the
+		-- hair accessory the game puts on the character (an Accessory with a generic name; it takes the hair colour)
+		if part:FindFirstAncestorWhichIsA("Accessory") then return "haircolor" end
 		local customize = model:FindFirstChild("Customize")
 		if customize and part:IsDescendantOf(customize) then
 			local piece = part
