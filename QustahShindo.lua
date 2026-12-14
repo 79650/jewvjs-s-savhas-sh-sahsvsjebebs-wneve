@@ -570,11 +570,6 @@ local defaultFlags = {
 	["farm scroll"] = false,
 	["farm stats"] = {},
 	["mt auto"] = false,
-	["mt boss"] = false,
-	["mt deflect"] = false,
-	["mt punch"] = false,
-	["mt shoot"] = false,
-	["mt tree"] = false,
 	["rank max"] = false,
 	["rank on"] = false,
 	["rank rc"] = false,
@@ -2159,7 +2154,7 @@ do
 		StuckAfter = 60,                                         -- cancel stuck missions (no setting, handled internally)
 		Stats = {}, AutoRank = false, RankAfterMax = false, RankRC = false, RankStop = false, RankStopAt = 500,
 		-- Mentor and Daily use separate keys so turning one off does not stop the other
-		PunchM = false, PunchD = false, TreeM = false, TreeD = false, Shoot = false, Deflect = false, MentorBoss = false,
+		PunchD = false, TreeD = false,
 		MentorAuto = false, MentorTask = nil, Rush = false, Chi = false, DailyBoss = false,
 		Session = { Missions = 0, Bosses = 0, Ranks = 0, Seconds = 0 },     -- this run's totals (Auto Farm card)
 	}
@@ -2633,8 +2628,7 @@ do
 	----- Mentor -----
 	local mentors = { "Narumaki", "Jiso Seishin", "Shindai Akuma", "Ryuji Kenichi", "Bruce Kenichi" }
 	local mentorCard = MentorPage:Card({ Title = "Mentor", Icon = "graduation-cap" })
-	local mentorTabs = mentorCard:Tabs({ "Auto", "Tasks" })
-	mentorTabs.Auto:Button({ Title = "Go to mentor", Icon = "map-pin", Style = "Primary", Callback = function()
+	mentorCard:Button({ Title = "Go to mentor", Icon = "map-pin", Style = "Primary", Callback = function()
 		local sensei = workspace:FindFirstChild("sensei")
 		if sensei and sensei:FindFirstChild("missions") then
 			-- your own mentor first (only it trains you), else the one on this map
@@ -2654,26 +2648,20 @@ do
 		end
 		notify("Mentor", "No mentor on this map", "triangle-alert", "warning")
 	end })
-	-- Auto mentor: takes a mission from this map's mentor when none is running and does it by its title (the five
-	-- trainings below). The fifth (boss) runs on the boss map without the menu; see "Mentor boss (headless)" at the top.
-	mentorTabs.Auto:Toggle({ Title = "Auto mentor", Desc = "Takes da mentor missions nd does em", Flag = "mt_auto", Default = false, Callback = function(v)
+	-- Auto mentor: takes your mentor's next training when none is running and does it (push-ups, tree jumps, accuracy,
+	-- deflecting). The fifth (boss) runs on the boss map without the menu; see "Mentor boss (headless)" at the top.
+	mentorCard:Toggle({ Title = "Auto mentor", Desc = "Takes da mentor missions nd does em", Flag = "mt_auto", Default = false, Callback = function(v)
 		farm.MentorAuto = v
 		if not v then farm.MentorTask, hub.MentorPendingUntil = nil, nil end
 		pcall(function()
 			if v then writefile(mentorAutoFile, "1") queueHub() elseif isfile(mentorAutoFile) then delfile(mentorAutoFile) end
 		end)
 	end })
-	mentorTabs.Auto:Button({ Title = "Kenjutsu training", Icon = "sword", Callback = function() fire("trainkenmaster") end })
-	-- one training by hand (Auto mentor picks them by itself)
-	mentorTabs.Tasks:Toggle({ Title = "Push-ups", Desc = "Does push-ups", Flag = "mt_punch", Default = false, Callback = function(v) farm.PunchM = v end })
-	mentorTabs.Tasks:Toggle({ Title = "Tree jumps", Desc = "Jumps da trees", Flag = "mt_tree", Default = false, Callback = function(v) farm.TreeM = v end })
-	mentorTabs.Tasks:Toggle({ Title = "Accuracy", Desc = "Throws at da kunai targets", Flag = "mt_shoot", Default = false, Callback = function(v) farm.Shoot = v end })
-	mentorTabs.Tasks:Toggle({ Title = "Deflecting", Desc = "Faces da kunai to block em", Flag = "mt_deflect", Default = false, Callback = function(v) farm.Deflect = v end })
-	mentorTabs.Tasks:Toggle({ Title = "Boss", Desc = "On da boss map", Flag = "mt_boss", Default = false, Callback = function(v) farm.MentorBoss = v end })
+	mentorCard:Button({ Title = "Kenjutsu training", Icon = "sword", Callback = function() fire("trainkenmaster") end })
 	local taskNames = { punch = "Push-ups", tree = "Tree jumps", shoot = "Accuracy", deflect = "Deflecting", boss = "Boss" }
 	local function clock(seconds) return string.format("%d:%02d", math.floor(seconds / 3600), math.floor(seconds % 3600 / 60)) end
 	liveStatus(mentorCard, "Mentor", function()
-		if not (farm.MentorAuto or farm.PunchM or farm.TreeM or farm.Shoot or farm.Deflect or farm.MentorBoss) then return nil end
+		if not farm.MentorAuto then return nil end
 		local running, _, starting = mentorMission()
 		if running and starting then return taskNames[running] .. " soon", "accent" end
 		local current = farm.MentorTask or running or mentorTaskFromUI()
@@ -2752,7 +2740,7 @@ do
 		end
 	end))
 	-- a task runs when its toggle is on or Auto mentor picked it
-	local function doing(task, manual) return manual or farm.MentorTask == task end
+	local function doing(task) return farm.MentorTask == task end
 	-- where the kunai targets stand, from each map's mentor (as DogeHub has them)
 	local kunaiSpots = {
 		[5451398863] = { "Narumaki", Vector3.new(-22, 0, -45) }, [6901575446] = { "Jiso Seishin", Vector3.new(50, 0, 10) },
@@ -2820,14 +2808,14 @@ do
 	end)
 	loop("Mentor", 0.05, function()
 		if hub.FarmBusy or hub.ScrollBusy then return end
-		local shoot, deflect = doing("shoot", farm.Shoot), doing("deflect", farm.Deflect)
+		local shoot, deflect = doing("shoot"), doing("deflect")
 		if shoot or deflect then
 			toKunaiSpot()
 			aimAtKunai()                                             -- deflecting: face the kunai; accuracy: face and throw
 		end
-		if doing("punch", farm.PunchM) or farm.PunchD or shoot then combat("mouse1", true) end
-		if doing("tree", farm.TreeM) or farm.TreeD then combat("takemovement2") end
-		if doing("boss", farm.MentorBoss) then                       -- the boss map, when the menu is open there
+		if doing("punch") or farm.PunchD or shoot then combat("mouse1", true) end
+		if doing("tree") or farm.TreeD then combat("takemovement2") end
+		if doing("boss") then                                        -- the sensei fight, when the menu is open there
 			local target
 			local folder = workspace:FindFirstChild("npc")
 			for _, v in ipairs(folder and folder:GetChildren() or {}) do
