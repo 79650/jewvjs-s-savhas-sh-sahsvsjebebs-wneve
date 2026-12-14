@@ -670,11 +670,9 @@ local defaultFlags = {
 	["esp tsize"] = 14,
 	["esp user"] = true,
 	-- Player
-	["cc part"] = "Hair",
-	["cc rb body"] = false,
-	["cc rb hair"] = false,
+	["cc rb"] = false,
 	["cc rb interval"] = 1,
-	["cc rb sync"] = true,
+	["cc rb parts"] = "Both",
 	["mv dash"] = false,
 	["mv dashspeed"] = 125,
 	["mv fov"] = 70,
@@ -3806,16 +3804,18 @@ do
 end
 
 ----- Character colors -----
--- Hair / body / beard colour through the game's own remote: startevent:FireServer(part, "r,g,b") with values 0-1.
--- Rainbow cycles the hue on a timer; turning it off (or unloading) puts back the colours you had before.
+-- Layout B: Character colors (a 3D preview of you, then one colour box per part - Hair, Body, Beard - with Apply all /
+-- Read current), Rainbow (its switch in the title, which parts, how fast), and Outfit on the right (its four slots as
+-- boxes, the number for the picked one, Put on / Take off).
+-- Colours go through the game's own remote: startevent:FireServer(part, "r,g,b") with values 0-1. Rainbow cycles the
+-- hue on a timer; turning it off (or unloading) puts back the colours you had before.
 do
-	local partNames = { Hair = "haircolor", Body = "skin", Beard = "beardcolor" }
+	local parts = { { key = "haircolor", title = "Hair" }, { key = "skin", title = "Body" }, { key = "beardcolor", title = "Beard" } }
 	local groups = { hair = { "haircolor", "beardcolor" }, body = { "skin" } }
-	local rainbow = { hair = false, body = false, sync = true }
+	local rainbow = { hair = false, body = false }
 	local interval, hue = 1, 0
-	local selected = "haircolor"
-	local colors, animated, restore, started = {}, {}, {}, {}
-	local picker
+	local colors, animated, restore = {}, {}, {}
+	local pickers = {}
 
 	local function parseHex(text)
 		text = type(text) == "string" and text:match("^%s*#?(%x%x%x%x%x%x)%s*$")
@@ -3840,6 +3840,80 @@ do
 		return pcall(function() remote:FireServer(part, ("%.9f,%.9f,%.9f"):format(color.R, color.G, color.B)) end)
 	end
 	local function groupOf(part) return part == "skin" and "body" or "hair" end
+
+	local card = colorsPage:Card({ Title = "Character colors", Icon = "palette" })
+	-- the preview: a clone of your character, recoloured as you pick (body parts for Body; parts named or inside
+	-- something named hair / beard for Hair / Beard)
+	local preview = card:Viewport({ Height = 150, Spin = true, Lower = 0.05 })
+	local bodyParts = { Head = true, Torso = true, ["Left Arm"] = true, ["Right Arm"] = true, ["Left Leg"] = true, ["Right Leg"] = true,
+		UpperTorso = true, LowerTorso = true, LeftUpperArm = true, LeftLowerArm = true, LeftHand = true, RightUpperArm = true,
+		RightLowerArm = true, RightHand = true, LeftUpperLeg = true, LeftLowerLeg = true, LeftFoot = true, RightUpperLeg = true,
+		RightLowerLeg = true, RightFoot = true }
+	local function previewPart(part, model)
+		if bodyParts[part.Name] and part.Parent == model then return "skin" end
+		local node = part
+		while node and node ~= model do
+			local name = node.Name:lower()
+			if name:find("beard") then return "beardcolor" end
+			if name:find("hair") then return "haircolor" end
+			node = node.Parent
+		end
+		return nil
+	end
+	local function paintPreview()
+		local model = preview.Model
+		if not model then return end
+		for _, d in ipairs(model:GetDescendants()) do
+			if d:IsA("BasePart") then
+				local part = previewPart(d, model)
+				local color = part and (animated[part] or colors[part])
+				if color then pcall(function() d.Color = color end) end
+			elseif d:IsA("BodyColors") then
+				d:Destroy()                                           -- (it would paint the body over our colour)
+			end
+		end
+	end
+	local previewOf, readColors
+	loop("Look preview", 1, whenVisible(card.frame, function()
+		local character = LocalPlayer.Character
+		if character ~= previewOf then
+			previewOf = character
+			if readColors then readColors() end                   -- (your saved colours, read again for each new character)
+			preview:SetObject(character)
+			paintPreview()
+		end
+	end))
+
+	for _, part in ipairs(parts) do
+		colors[part.key] = currentColor(part.key)
+		pickers[part.key] = card:ColorPicker({ Title = part.title, Default = colors[part.key] or Color3.new(1, 1, 1), Callback = function(color)
+			if not animated[part.key] then colors[part.key] = color paintPreview() end
+		end })
+	end
+	local colorRow = card:Row()
+	colorRow:Button({ Title = "Apply all", Style = "Primary", Callback = function()
+		local sent, skipped = 0, 0
+		for _, part in ipairs(parts) do
+			local color = colors[part.key] or currentColor(part.key)
+			if rainbow[groupOf(part.key)] then
+				skipped += 1
+			elseif color and send(part.key, color) then
+				sent += 1
+			end
+		end
+		if sent > 0 then notify("Character colors", "Colors sent" .. (skipped > 0 and " (rainbow parts skipped)" or ""), "palette")
+		else notify("Character colors", skipped > 0 and "Turn the rainbow off first" or "Could not send the colors", "triangle-alert", "warning") end
+	end })
+	function readColors()
+		for _, part in ipairs(parts) do
+			local color = not animated[part.key] and currentColor(part.key)
+			if color then colors[part.key] = color pickers[part.key]:Set(color, true) end
+		end
+		paintPreview()
+	end
+	colorRow:Button({ Title = "Read current", Callback = function() readColors() end })
+
+	-- Rainbow: on / off in the title, which parts (Hair = hair and beard, Body = skin, Both), how often it changes
 	local function restoreGroup(group)
 		for _, part in ipairs(groups[group]) do
 			if animated[part] then
@@ -3849,49 +3923,30 @@ do
 				else
 					colors[part] = currentColor(part) or colors[part] or Color3.new(1, 1, 1)
 				end
-				if hub.Running and picker and selected == part then picker:Set(colors[part], true) end
+				if hub.Running and pickers[part] then pickers[part]:Set(colors[part], true) end
 			end
 			restore[part], animated[part] = nil, nil
 		end
+		paintPreview()
 	end
-
-	local card = colorsPage:Card({ Title = "Character colors", Icon = "palette" })
-	card:Segment({ Title = "Part", Flag = "cc_part", Items = { "Hair", "Body", "Beard" }, Default = "Hair", Callback = function(v)
-		selected = partNames[v] or "haircolor"
-		colors[selected] = colors[selected] or currentColor(selected)
-		if picker then picker:Set(animated[selected] or colors[selected] or Color3.new(1, 1, 1), true) end
-	end })
-	picker = card:ColorPicker({ Title = "Color", Default = currentColor(selected) or Color3.new(1, 1, 1), Callback = function(color)
-		if not rainbow[groupOf(selected)] then colors[selected] = color end
-	end })
-	card:Button({ Title = "Apply", Style = "Primary", Callback = function()
-		if rainbow[groupOf(selected)] then
-			return notify("Character colors", "Turn the rainbow off for this part first", "rainbow", "warning")
+	local rainbowOn, rainbowParts = false, "Both"
+	local function setGroup(group, on)
+		if on == rainbow[group] then return end
+		rainbow[group] = on
+		if on then
+			for _, part in ipairs(groups[group]) do restore[part] = currentColor(part) or false end   -- false: nothing to put back
+		else
+			restoreGroup(group)
 		end
-		local color = colors[selected] or picker:Get()
-		colors[selected] = color
-		local label = selected == "skin" and "Body" or selected == "beardcolor" and "Beard" or "Hair"
-		if send(selected, color) then notify("Character colors", label .. " color sent", "palette")
-		else notify("Character colors", "Could not send the color", "triangle-alert", "warning") end
-	end })
-
-	local rb = colorsPage:Card({ Title = "Rainbow", Icon = "rainbow", Side = "Left" })
-	local function rainbowToggle(title, group, flag, default)
-		rb:Toggle({ Title = title, Flag = flag, Default = default, Callback = function(on)
-			if group == "sync" then rainbow.sync = on return end
-			if on == rainbow[group] then return end
-			rainbow[group] = on
-			if on then
-				started[group] = os.clock()
-				for _, part in ipairs(groups[group]) do restore[part] = currentColor(part) or false end   -- false: nothing to put back
-			else
-				restoreGroup(group)
-			end
-		end })
 	end
-	rainbowToggle("Hair / beard", "hair", "cc_rb_hair", false)
-	rainbowToggle("Body", "body", "cc_rb_body", false)
-	rainbowToggle("Sync", "sync", "cc_rb_sync", true)
+	local function syncRainbow()
+		setGroup("hair", rainbowOn and rainbowParts ~= "Body")
+		setGroup("body", rainbowOn and rainbowParts ~= "Hair")
+	end
+	local rb = colorsPage:Card({ Title = "Rainbow", Icon = "rainbow", Side = "Left" })
+	rb:HeaderSwitch({ Flag = "cc_rb", Default = false, Callback = function(on) rainbowOn = on syncRainbow() end })
+	rb:Segment({ Title = "Parts", Flag = "cc_rb_parts", Items = { "Hair", "Body", "Both" }, Default = "Both", Style = "Pills",
+		Callback = function(v) rainbowParts = v syncRainbow() end })
 	rb:Slider({ Title = "Interval", Flag = "cc_rb_interval", Min = 0.25, Max = 5, Step = 0.05, Default = 1, Suffix = " s",
 		Callback = function(v) interval = v end })
 
@@ -3901,18 +3956,20 @@ do
 			local dt = task.wait(interval)
 			if not hub.Running then break end
 			hue = (hue + dt * 0.18) % 1
-			for group, parts in pairs(groups) do
+			local color = Color3.fromHSV(hue, 1, 1)
+			local changed = false
+			for group, members in pairs(groups) do
 				if rainbow[group] then
-					local h = rainbow.sync and hue or ((os.clock() - (started[group] or 0)) * 0.18) % 1
-					local color = Color3.fromHSV(h, 1, 1)
-					for _, part in ipairs(parts) do
+					for _, part in ipairs(members) do
 						if restore[part] ~= nil and send(part, color) then
 							animated[part] = color
-							if selected == part then picker:Set(color, true) end
+							changed = true
+							if pickers[part] then pickers[part]:Set(color, true) end
 						end
 					end
 				end
 			end
+			if changed then paintPreview() end
 		end
 	end)
 end
@@ -5077,45 +5134,48 @@ do
 		if n <= 0 then return item.prefix == "access" and "access1" or "" end
 		return item.prefix .. n
 	end
-	local outfitPending = {}
 	local function sendOutfit(item, n)
 		local remote = LocalPlayer:FindFirstChild("startevent")
 		if not (remote and remote:IsA("RemoteEvent")) then return false end
 		return pcall(function() remote:FireServer(item.slot, outfitValue(item, n)) end)
 	end
-	local outfitCard = colorsPage:Card({ Title = "Outfit", Icon = "shirt", Side = "Right", Desc = "0 = nothin worn" })
-	local outfitLive = { on = true }
-	outfitCard:Toggle({ Title = "Apply while sliding", Desc = "Sends it as soon as u stop", Flag = "of_live", Default = true,
-		Callback = function(on) outfitLive.on = on end })
-	local outfitSliders, outfitReady = {}, false
-	for _, item in ipairs(outfitSlots) do
-		item.value = currentOutfit(item)
-		outfitSliders[item.key] = outfitCard:Slider({ Title = item.title, Min = 0, Max = item.max, Step = 1, Default = currentOutfit(item) or 0,
-			Callback = function(v)
-				item.value = v
-				if not (outfitReady and outfitLive.on) then return end
-				local token = {}
-				outfitPending[item.key] = token
-				task.delay(0.4, function()                                -- one send after the slider settles
-					if outfitPending[item.key] == token and hub.Running then outfitPending[item.key] = nil sendOutfit(item, v) end
-				end)
-			end })
+	-- Outfit: the four slots as boxes (what is on each: "#12", or None); click one to pick it, set its number, then Put on
+	-- (or Take off: 0)
+	local outfitCard = colorsPage:Card({ Title = "Outfit", Icon = "shirt", Side = "Right" })
+	local pickedSlot, pick = 1, nil
+	local slots = outfitCard:Slots({ Count = #outfitSlots, Columns = 2, Empty = "None", Callback = function(index) pick(index) end,
+		Titles = { outfitSlots[1].title, outfitSlots[2].title, outfitSlots[3].title, outfitSlots[4].title },
+		Get = function(index)
+			local n = currentOutfit(outfitSlots[index])
+			return n and n > 0 and ("#" .. n) or nil
+		end })
+	local numberTouched = false                                  -- (until you change it, it follows what the slot has)
+	local number = outfitCard:Stepper({ Title = outfitSlots[1].title, Min = 0, Max = outfitSlots[1].max, Default = currentOutfit(outfitSlots[1]) or 0,
+		Callback = function() numberTouched = true end })
+	function pick(index)
+		pickedSlot = index
+		local item = outfitSlots[index]
+		number:SetTitle(item.title)
+		number:SetRange(0, item.max)
+		number:Set(currentOutfit(item) or 0, true)
+		numberTouched = false
 	end
-	task.defer(function() outfitReady = true end)
+	local function putOn(n)
+		local item = outfitSlots[pickedSlot]
+		if sendOutfit(item, n) then
+			notify("Outfit", item.title .. (n > 0 and (" #" .. n) or " taken off"), "shirt")
+			task.delay(1, function() if hub.Running then slots:Refresh() end end)  -- (the game saves it a moment later)
+		else
+			notify("Outfit", "Could not send it", "triangle-alert", "warning")
+		end
+	end
 	local outfitRow = outfitCard:Row()
-	outfitRow:Button({ Title = "Apply all", Style = "Primary", Callback = function()
-		local sent = 0
-		for _, item in ipairs(outfitSlots) do
-			if item.value ~= nil and sendOutfit(item, item.value) then sent += 1 end
-		end
-		notify("Outfit", sent > 0 and "Outfit sent" or "Nothing to send", "shirt")
-	end })
-	outfitRow:Button({ Title = "Read current", Callback = function()
-		for _, item in ipairs(outfitSlots) do
-			local n = currentOutfit(item)
-			if n then item.value = n pcall(function() outfitSliders[item.key]:Set(n, true) end) end
-		end
-	end })
+	outfitRow:Button({ Title = "Put on", Style = "Primary", Callback = function() putOn(math.floor(number:Get() or 0)) end })
+	outfitRow:Button({ Title = "Take off", Callback = function() putOn(0) number:Set(0, true) end })
+	loop("Outfit slots", 2, whenVisible(outfitCard.frame, function()
+		slots:Refresh()
+		if not numberTouched then number:Set(currentOutfit(outfitSlots[pickedSlot]) or 0, true) end
+	end))
 end
 
 Window:SettingsTab({ Simple = true, Icon = false })   -- (no icons in the sidebar)
