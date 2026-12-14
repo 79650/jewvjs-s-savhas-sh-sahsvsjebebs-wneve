@@ -779,12 +779,12 @@ local pages = {
 	-- Server tab: Servers (browser, options, job id) and Teleports (places, NPCs, spots)
 	Servers = Tabs.Server:Page("Servers", { Compact = true }),
 }
--- Player tab: Player (game features), Movement, Mechanics and Colors (Teleports is on the Server tab)
-local playerPage = Tabs.Player:Page("Player")
+-- Player tab: General (game features), Movement, Mechanics and Look (Teleports is on the Server tab)
+local playerPage = Tabs.Player:Page("General")
 local movementPage = Tabs.Player:Page("Movement", { Compact = true })
 local mechPage = Tabs.Player:Page("Mechanics", { Compact = true })
 local teleportsPage = Tabs.Server:Page("Teleports")
-local colorsPage = Tabs.Player:Page("Colors")
+local colorsPage = Tabs.Player:Page("Look")             -- character colours, rainbow and outfit
 
 if placeType == "tournament" then
 	Window:Notify({ Title = "Tournament", Content = "You are in tournament mode. Exploiting here can easily get you banned.", Icon = "triangle-alert", Color = "warning" })
@@ -3445,7 +3445,7 @@ do
 	local shindo = { NoCombat = false, Unbreak = false, Aura = false, Scroll = false, ScrollSpawn = true }
 
 	-- Combat › Defense: disable in combat, immortal, unbreakable blocks (Auto Perfect Block is added below them, in
-	-- Mechanics); Player › Player keeps the kill aura, display rank and anti-AFK
+	-- Mechanics); Player › General keeps the kill aura, display rank and anti-AFK
 	local Game = pages.Defense:Card({ Title = "Defense", Icon = "shield", Side = "Left" })
 	pages.DefenseCard = Game
 	local PlayerCard = playerTab:Card({ Title = "Player", Icon = "user", Side = "Left" })
