@@ -3850,6 +3850,31 @@ do
 		return pcall(function() remote:FireServer(part, ("%.9f,%.9f,%.9f"):format(color.R, color.G, color.B)) end)
 	end
 	local function groupOf(part) return part == "skin" and "body" or "hair" end
+	-- the hair colour also goes on both hair pieces of your character (Customize.Hair.hair and Customize.Hair2.hair),
+	-- and is put back on them after a respawn
+	local hairColor
+	local function paintHair(color)
+		hairColor = color
+		local customize = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Customize")
+		if not customize then return end
+		for _, name in ipairs({ "Hair", "Hair2" }) do
+			local piece = customize:FindFirstChild(name)
+			local hair = piece and piece:FindFirstChild("hair")
+			if hair and hair:IsA("BasePart") then pcall(function() hair.Color = color end) end
+		end
+	end
+	hubConnect(LocalPlayer.CharacterAdded, function(character)
+		if not hairColor then return end
+		local customize = character:WaitForChild("Customize", 15)
+		if not customize then return end
+		task.wait(1)                                              -- (after the game has dressed the character)
+		if hub.Running and hairColor then paintHair(hairColor) end
+	end)
+	local function sendColor(part, color)
+		if not send(part, color) then return false end
+		if part == "haircolor" then paintHair(color) end
+		return true
+	end
 
 	local card = colorsPage:Card({ Title = "Character colors", Icon = "palette" })
 	-- the preview: a clone of your character, recoloured as you pick (body parts for Body; parts named or inside
@@ -3907,7 +3932,7 @@ do
 			local color = colors[part.key] or currentColor(part.key)
 			if rainbow[groupOf(part.key)] then
 				skipped += 1
-			elseif color and send(part.key, color) then
+			elseif color and sendColor(part.key, color) then
 				sent += 1
 			end
 		end
@@ -3928,10 +3953,11 @@ do
 		for _, part in ipairs(groups[group]) do
 			if animated[part] then
 				local original = restore[part]
-				if original and send(part, original) then
+				if original and sendColor(part, original) then
 					colors[part] = original
 				else
 					colors[part] = currentColor(part) or colors[part] or Color3.new(1, 1, 1)
+					if part == "haircolor" then hairColor = nil end   -- (nothing to put back: leave the hair to the game)
 				end
 				if hub.Running and pickers[part] then pickers[part]:Set(colors[part], true) end
 			end
@@ -3971,7 +3997,7 @@ do
 			for group, members in pairs(groups) do
 				if rainbow[group] then
 					for _, part in ipairs(members) do
-						if restore[part] ~= nil and send(part, color) then
+						if restore[part] ~= nil and sendColor(part, color) then
 							animated[part] = color
 							changed = true
 							if pickers[part] then pickers[part]:Set(color, true) end
