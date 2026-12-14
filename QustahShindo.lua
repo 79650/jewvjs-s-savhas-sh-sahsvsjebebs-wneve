@@ -626,6 +626,7 @@ local defaultFlags = {
 	-- Combat
 	["fov color"] = "FFFFFF",
 	["fov filled"] = false,
+	["fov fillopacity"] = 25,
 	["fov origin"] = "Mouse",
 	["fov radius"] = 120,
 	["fov show"] = true,
@@ -823,7 +824,7 @@ local settings = {
     SA_TeamCheck = true, SA_Spread = 0, SA_MouseHook = false, SA_TPMark = false,
     -- fov
     FOV_Show = true, FOV_Radius = 120, FOV_Sides = 64, FOV_Thick = 1, FOV_Color = rgb(1, 1, 1), FOV_Alpha = 0,
-    FOV_Filled = false, FOV_Origin = "Mouse", FOV_TargetLine = false,
+    FOV_Filled = false, FOV_FillOpacity = 0.25, FOV_Origin = "Mouse", FOV_TargetLine = false,
     -- esp
     ESP_Enabled = true, ESP_MaxDist = 2500, PlayerLimit = 30, Pins = {},
     HealthBar = true, ModeBar = true,
@@ -1262,11 +1263,22 @@ hub.Cleanup[#hub.Cleanup + 1] = function() esp:Destroy() end
 -- FOV circle and target line (global objects)
 local Global = { Obj = {}, Stamp = {}, Vis = {} }
 local function updateGlobal()
+    -- (Drawing's Transparency is the opacity: 1 = solid; FOV_Alpha is the picker's transparency)
+    local opacity = 1 - (settings.FOV_Alpha or 0)
     if settings.SA_Enabled and settings.FOV_Show then
+        local origin = fovOrigin()
+        -- the outline, always; Filled adds a see-through disc under it (so the circle keeps its edge)
         local c = use(Global, "fov", "Circle")
         if c then
             c.Position, c.Radius, c.Color, c.NumSides, c.Thickness, c.Filled, c.Transparency, c.ZIndex, c.Visible =
-                fovOrigin(), settings.FOV_Radius, settings.FOV_Color, settings.FOV_Sides, settings.FOV_Thick, settings.FOV_Filled, (1 - settings.FOV_Alpha) * (settings.FOV_Filled and 0.25 or 1), 4, true
+                origin, settings.FOV_Radius, settings.FOV_Color, settings.FOV_Sides, settings.FOV_Thick, false, opacity, 4, true
+        end
+        if settings.FOV_Filled then
+            local f = use(Global, "fovfill", "Circle")
+            if f then
+                f.Position, f.Radius, f.Color, f.NumSides, f.Thickness, f.Filled, f.Transparency, f.ZIndex, f.Visible =
+                    origin, settings.FOV_Radius, settings.FOV_Color, settings.FOV_Sides, 1, true, opacity * settings.FOV_FillOpacity, 3, true
+            end
         end
     end
     local t = Silent.Target
@@ -1274,7 +1286,7 @@ local function updateGlobal()
         local sp, on = toScreen(t.Position)
         if on then
             local l = use(Global, "tline", "Line")
-            if l then l.From, l.To, l.Color, l.Thickness, l.Transparency, l.ZIndex, l.Visible = fovOrigin(), sp, settings.ColTarget, 1, 1, 4, true end
+            if l then l.From, l.To, l.Color, l.Thickness, l.Transparency, l.ZIndex, l.Visible = fovOrigin(), sp, settings.ColTarget, settings.FOV_Thick, 1, 4, true end
         end
     end
     hideUnused(Global)
@@ -1526,22 +1538,16 @@ Checks:Slider({ Title = "Max distance", Flag = "sa_maxdist", Min = 50, Max = 300
 Checks:Toggle({ Title = "Prediction", Desc = "Aims ahead of movin targets", Flag = "sa_predict", Default = false, Callback = set("SA_Predict") })
 Checks:Slider({ Title = "Prediction strength", Flag = "sa_predstr", Min = 0, Max = 300, Default = 100, Step = 5, Suffix = "%", DependsOn = { Flag = "sa_predict", Reason = "" }, Callback = set("SA_PredStrength") })
 
--- Right column: one FOV card with two tabs, Circle (on / off, size, colour swatches, origin) and Style (sides,
--- thickness, the custom colour picker, fill, target line)
+-- Right column: one FOV card with two tabs, Circle (on / off, size, colour: swatches and the custom picker under them,
+-- origin) and Style (sides, thickness, fill and its opacity, target line). The circle shows while silent aim is on.
 local FovCard = Combat:Card({ Title = "FOV", Icon = "circle-dashed", Side = "Right" })
 local fovTabs = FovCard:Tabs({ "Circle", "Style" })
 local FovStyle = fovTabs.Style
 FovCard = fovTabs.Circle
-FovCard:Toggle({ Title = "Show FOV", Desc = "Da circle on ur screen", Flag = "fov_show", Default = true, Callback = set("FOV_Show") })
+FovCard:Toggle({ Title = "Show FOV", Desc = "Da aim circle, while silent aim is on", Flag = "fov_show", Default = true, Callback = set("FOV_Show") })
 FovCard:Slider({ Title = "Radius", Flag = "fov_radius", Min = 10, Max = 600, Default = 120, Suffix = " px", Callback = set("FOV_Radius") })
--- quick colours; the picker in "FOV style" holds the saved colour (any colour, with transparency), the swatches only set it
-local fovColorOrder = FovCard:_order()
-FovCard:Segment({ Title = "Origin", Flag = "fov_origin", Items = { "Mouse", "Center" }, Default = "Mouse", Callback = function(v) settings.FOV_Origin = v end })
--- Sides: 3-64 one by one, then one more step straight to 100 (a perfect circle even at the largest radius)
-FovStyle:Slider({ Title = "Sides", Flag = "fov_sides", Min = 3, Max = 65, Default = 64, Labels = { [65] = "100" },
-    Callback = function(v) settings.FOV_Sides = v >= 65 and 100 or v end })
-FovStyle:Slider({ Title = "Thickness", Flag = "fov_thick", Min = 1, Max = 5, Default = 1, Callback = set("FOV_Thick") })
-FovCard:ColorChoice({ Order = fovColorOrder, PickerCard = FovStyle,
+-- quick colours, and the custom picker right under them (any colour, with transparency: the one that is saved)
+FovCard:ColorChoice({
     Swatches = { Title = "Color", Style = "Dots", Default = "White", Items = {
     { "White", Color3.fromRGB(255, 255, 255) }, { "Red", Color3.fromRGB(224, 70, 70) }, { "Blue", Color3.fromRGB(127, 180, 255) },
     { "Green", Color3.fromRGB(91, 210, 122) }, { "Gold", Color3.fromRGB(242, 184, 75) }, { "Violet", Color3.fromRGB(180, 139, 232) },
@@ -1549,7 +1555,13 @@ FovCard:ColorChoice({ Order = fovColorOrder, PickerCard = FovStyle,
     Picker = { Title = "Custom color", Flag = "fov_color", Default = Color3.new(1, 1, 1), Alpha = true, Transparency = 0 },
     Callback = function(c, t) settings.FOV_Color = c if t ~= nil then settings.FOV_Alpha = t end end,
 })
-FovStyle:Toggle({ Title = "Filled", Desc = "Fills da circle in", Flag = "fov_filled", Default = false, Callback = set("FOV_Filled") })
+FovCard:Segment({ Title = "Origin", Flag = "fov_origin", Items = { "Mouse", "Center" }, Default = "Mouse", Callback = function(v) settings.FOV_Origin = v end })
+-- Sides: up to 100 (a perfect circle even at the largest radius; 64 is enough up to ~400 px)
+FovStyle:Slider({ Title = "Sides", Flag = "fov_sides", Min = 3, Max = 100, Default = 64, Callback = set("FOV_Sides") })
+FovStyle:Slider({ Title = "Thickness", Flag = "fov_thick", Min = 1, Max = 5, Default = 1, Suffix = " px", Callback = set("FOV_Thick") })
+FovStyle:Toggle({ Title = "Filled", Desc = "Fills da circle in, its edge stays", Flag = "fov_filled", Default = false, Callback = set("FOV_Filled") })
+FovStyle:Slider({ Title = "Fill opacity", Flag = "fov_fillopacity", Min = 5, Max = 100, Step = 5, Default = 25, Suffix = "%",
+    DependsOn = { Flag = "fov_filled", Reason = "" }, Callback = function(v) settings.FOV_FillOpacity = v / 100 end })
 FovStyle:Toggle({ Title = "Target line", Desc = "A line from da FOV to ur target", Flag = "fov_tline", Default = false, Callback = set("FOV_TargetLine") })
 
 end
