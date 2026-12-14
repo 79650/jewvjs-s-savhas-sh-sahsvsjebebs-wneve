@@ -690,7 +690,6 @@ local defaultFlags = {
 	["sh rank"] = "Real",
 	["sh scroll"] = false,
 	["sh scrollspawn"] = true,
-	["sh spame"] = false,
 	["sh unbreak"] = false,
 	-- Server
 	["misc queue"] = false,
@@ -731,11 +730,9 @@ local function reportFileErrors()
 end
 reportFileErrors()
 
-Window:DashboardTab({ Icon = false, Info = {
-	{ "Location", placeName() },
-	{ "Spin", tostring(statz() and statz():FindFirstChild("spins") and statz().spins.Value or "-") },
+-- Session: account created, executor, menu size, then Rank, then the user / game / place ids (no Modules card)
+Window:DashboardTab({ Icon = false, Modules = false, Info = {
 	{ "Rank", tostring(statz() and statz():FindFirstChild("prestige") and statz().prestige:FindFirstChild("rank") and statz().prestige.rank.Value or "-") },
-	{ "queue_on_teleport", queue and "Yes" or "No" },
 } })
 
 -- A card's live state on the right of its title row, its title dot green while it runs (yellow while it waits), and
@@ -766,7 +763,13 @@ local Tabs = {
 	Loadout = Window:Tab({ Title = "Loadout" }),
 	Server = Window:Tab({ Title = "Server", Compact = true }),
 }
--- Player tab: four pages, Player (game features), Movement, Teleports and Colors
+-- Combat tab: two pages, Aim (silent aim, checks, FOV) and Defense (block, immortal, auto reset, skill speed). Cards
+-- built in one part of the file and filled from another are kept here too (one local: the file is near Lua's limit).
+local pages = {
+	Aim = Tabs.Combat:Page("Aim", { Compact = true }),
+	Defense = Tabs.Combat:Page("Defense", { Compact = true }),
+}
+-- Player tab: Player (game features), Movement, Mechanics, Teleports and Colors
 local playerPage = Tabs.Player:Page("Player")
 local movementPage = Tabs.Player:Page("Movement", { Compact = true })
 local mechPage = Tabs.Player:Page("Mechanics", { Compact = true })
@@ -1467,10 +1470,10 @@ end
 
 ----- Combat -----
 do
-local Combat = Tabs.Combat
+local Combat = pages.Aim
 local Aim = Combat:Card({ Title = "Silent Aim", Icon = "target", Desc = "Bends ur shots without movin da camera" })
 if not CanHook then
-    Combat.Pages[1]:Warning("Your executor doesn't support hookmetamethod; Silent Aim won't work.", { Title = "No hook", Level = "danger" })
+    Combat:Warning("Your executor doesn't support hookmetamethod; Silent Aim won't work.", { Title = "No hook", Level = "danger" })
 end
 local function refreshAimStatus()
     local active = settings.SA_Enabled and CanHook and installNamecallHook()
@@ -1512,14 +1515,17 @@ Checks:Slider({ Title = "Max distance", Flag = "sa_maxdist", Min = 50, Max = 300
 Checks:Toggle({ Title = "Prediction", Desc = "Aims ahead of movin targets", Flag = "sa_predict", Default = false, Callback = set("SA_Predict") })
 Checks:Slider({ Title = "Prediction strength", Flag = "sa_predstr", Min = 0, Max = 300, Default = 100, Step = 5, Suffix = "%", DependsOn = { Flag = "sa_predict", Reason = "" }, Callback = set("SA_PredStrength") })
 
--- Right column: the FOV basics (colour as swatches) and its style
+-- Right column: one FOV card with two tabs, Circle (on / off, size, colour swatches, origin) and Style (sides,
+-- thickness, the custom colour picker, fill, target line)
 local FovCard = Combat:Card({ Title = "FOV", Icon = "circle-dashed", Side = "Right" })
+local fovTabs = FovCard:Tabs({ "Circle", "Style" })
+local FovStyle = fovTabs.Style
+FovCard = fovTabs.Circle
 FovCard:Toggle({ Title = "Show FOV", Desc = "Da circle on ur screen", Flag = "fov_show", Default = true, Callback = set("FOV_Show") })
 FovCard:Slider({ Title = "Radius", Flag = "fov_radius", Min = 10, Max = 600, Default = 120, Suffix = " px", Callback = set("FOV_Radius") })
 -- quick colours; the picker in "FOV style" holds the saved colour (any colour, with transparency), the swatches only set it
 local fovColorOrder = FovCard:_order()
 FovCard:Segment({ Title = "Origin", Flag = "fov_origin", Items = { "Mouse", "Center" }, Default = "Mouse", Callback = function(v) settings.FOV_Origin = v end })
-local FovStyle = Combat:Card({ Title = "FOV style", Icon = "sliders-horizontal", Side = "Right" })
 FovStyle:Slider({ Title = "Sides", Flag = "fov_sides", Min = 3, Max = 64, Default = 64, Callback = set("FOV_Sides") })
 FovStyle:Slider({ Title = "Thickness", Flag = "fov_thick", Min = 1, Max = 5, Default = 1, Callback = set("FOV_Thick") })
 FovCard:ColorChoice({ Order = fovColorOrder, PickerCard = FovStyle,
@@ -2035,11 +2041,14 @@ Puppet:Slider({ Title = "Speed", Flag = "mv_puppetspeed", Min = 50, Max = 400, D
 Puppet:Stepper({ Title = "Count", Flag = "mv_puppetcount", Min = 2, Max = 10, Default = 5, DependsOn = { Flag = "mv_puppet", Reason = "" },
     Callback = function(v) moveCfg.PuppetLimit = v end })
 
-local Cam = moveTab:Card({ Title = "Camera", Icon = "camera" })
-Cam:Slider({ Title = "FOV", Flag = "mv_fov", Min = 30, Max = 120, Default = 70, Callback = function(v)
-    if Move.setFov then Move.setFov(v) else moveCfg.Fov = v end
-end })
-Cam:Toggle({ Title = "Unlock zoom", Desc = "Zoom out as far as u want", Flag = "p_zoom", Default = false, Callback = set("UnlockZoom") })
+-- Camera: on Visuals › Graphics (that page is made further down)
+function pages.buildCamera(page)
+    local Cam = page:Card({ Title = "Camera", Icon = "camera", Side = "Right" })
+    Cam:Slider({ Title = "FOV", Flag = "mv_fov", Min = 30, Max = 120, Default = 70, Callback = function(v)
+        if Move.setFov then Move.setFov(v) else moveCfg.Fov = v end
+    end })
+    Cam:Toggle({ Title = "Unlock zoom", Desc = "Zoom out as far as u want", Flag = "p_zoom", Default = false, Callback = set("UnlockZoom") })
+end
 
 local Dash = moveTab:Card({ Title = "Wider dash", Icon = "wind", Side = "Right" })
 Dash:HeaderSwitch({ Flag = "mv_dash", Default = false, Callback = moveToggle("widerDash") })
@@ -2512,7 +2521,8 @@ do
 		return "Waiting for a boss", "warning"
 	end, { Tab = "Farm" })
 
-	local Conf = QuestPage:Card({ Title = "Configurations", Icon = "hammer-wrench", Side = "Right" })
+	local Conf = QuestPage:Card({ Title = "Farm options", Icon = "hammer-wrench", Side = "Right" })
+	pages.FarmOptions = Conf
 	Conf:Toggle({ Title = "Legacy Farm Mode", Desc = "M1 + E, stays close", Flag = "farm_legacy", Default = true, Callback = function(v)
 		Attack.Mode = v and "Legacy (M1 + E)" or "Jutsu (E)"
 	end })
@@ -3460,10 +3470,11 @@ do
 	local playerTab = playerPage                                      -- Game · NPC kill aura · Scroll snipe, with Misc / Spectate below
 	local shindo = { NoCombat = false, Unbreak = false, Aura = false, Scroll = false, ScrollSpawn = true }
 
-	-- one card with two tabs in its title: Defense (immortal, unbreakable, combat) and Utility (kill aura, scroll snipe)
+	-- Combat › Defense: disable in combat, immortal, unbreakable blocks (Auto Perfect Block is added below them, in
+	-- Mechanics); Player › Player keeps the kill aura, display rank and anti-AFK
+	local Game = pages.Defense:Card({ Title = "Defense", Icon = "shield", Side = "Left" })
+	pages.DefenseCard = Game
 	local PlayerCard = playerTab:Card({ Title = "Player", Icon = "user", Side = "Left" })
-	local playerTabs = PlayerCard:Tabs({ "Defense", "Utility" })
-	local Game = playerTabs.Defense
 	Game:Toggle({ Title = "Disable in combat", Desc = "Lets u tp / leave mid fight", Flag = "sh_nocombat", Default = false, Callback = function(v) shindo.NoCombat = v end })
 	Game:Toggle({ Title = "Immortal", Desc = "Gets up right away when knocked", Flag = "sh_immortal", Default = false,
 		Callback = function(v) shindo.Immortal = v end })
@@ -3510,15 +3521,8 @@ do
 		if shindo.NoCombat and LocalPlayer:FindFirstChild("incombat") then LocalPlayer.incombat.Value = false end
 	end)
 
-	local Aura = playerTabs.Utility
+	local Aura = PlayerCard
 	Aura:Toggle({ Title = "NPC Kill Aura", Desc = "Hits every npc near u", Flag = "sh_aura", Default = false, Callback = function(v) shindo.Aura = v end })
-	-- Spam E: presses and releases E every frame (chakra charge / interact spam while farming)
-	Aura:Toggle({ Title = "Spam E", Desc = "Presses E every frame", Flag = "sh_spame", Default = false, Callback = function(v) shindo.SpamE = v end })
-	hubConnect(RunService.Stepped, function()
-		if not (hub.Running and shindo.SpamE) then return end
-		combat("key", "e")
-		combat("key", "eend")
-	end)
 	-- Kill aura: hits only the current target. If the farm is attacking a mob it is that mob, otherwise the closest valid NPC.
 	-- The target's "antiexploit" is removed and its health is set to its negative, as NukePlat does (Health = -Health, 5 times; client side).
 	-- Runs when either Player > NPC kill aura or Farm > Configurations is on.
@@ -3564,7 +3568,7 @@ do
 		end)
 	end)
 
-	local Scroll = Aura
+	local Scroll = pages.FarmOptions or Aura                      -- (Farm › Quests › Farm options)
 	Scroll:Toggle({ Title = "Scroll snipe", Desc = "Grabs scrolls da moment they spawn", Flag = "sh_scroll", Default = false, Callback = function(v) shindo.Scroll = v end })
 	Scroll:Toggle({ Title = "Teleport to spawn after", Desc = "Back to spawn after a grab", Flag = "sh_scrollspawn", Default = true, Callback = function(v) shindo.ScrollSpawn = v end })
 	----- Display rank -----
@@ -4222,12 +4226,11 @@ local function valueIn(folder, name)
 end
 -- what the shown moveset holds, by name (r, t... element1, kg1, breathingstyle, fightingstyle, throwable...), or nil
 -- and why not
-local function movesetNow()
-	local plr = shown.player
+local function movesetOf(plr, view)
 	local st = plr and plr.Parent and plr:FindFirstChild("statz")
 	if not st then return nil, "Not in the server" end
 	local out = {}
-	if shown.view == "Now" then
+	if view == "Now" then
 		local keys, main, sword = st:FindFirstChild("keys"), st:FindFirstChild("main"), st:FindFirstChild("sword")
 		if not keys then return nil, "The game doesn't share this" end
 		for _, k in ipairs(keyOrder) do out[k] = valueIn(keys, k) end
@@ -4237,11 +4240,27 @@ local function movesetNow()
 		return out
 	end
 	local saves = st:FindFirstChild("movesetsaving")
-	local save = saves and saves:FindFirstChild("save" .. shown.view)
+	local save = saves and saves:FindFirstChild("save" .. view)
 	if not save then return nil, "The game doesn't share this" end
-	if valueIn(save, "saved") == false then return nil, "Save " .. shown.view .. " is empty" end
-	for _, v in ipairs(save:GetChildren()) do if v:IsA("ValueBase") then out[v.Name] = v.Value end end
+	if valueIn(save, "saved") == false then return nil, "Save " .. view .. " is empty" end
+	for _, v in ipairs(save:GetChildren()) do if v:IsA("ValueBase") and v.Name ~= "saved" then out[v.Name] = v.Value end end
 	return out
+end
+local function movesetNow() return movesetOf(shown.player, shown.view) end
+-- two movesets the same on these names (a name neither has is skipped; nothing in common: not the same)
+local movesetNames = { "element1", "element2", "element3", "element4", "kg1", "kg2", "kg3", "kg4",
+	"breathingstyle", "breathingstyle2", "fightingstyle", "throwable", "throwable2" }
+for _, k in ipairs(keyOrder) do table.insert(movesetNames, k) end
+local function sameMoveset(a, b, names)
+	if not (a and b) then return false end
+	local compared = 0
+	for _, k in ipairs(names) do
+		if a[k] ~= nil and b[k] ~= nil then
+			compared += 1
+			if a[k] ~= b[k] then return false end
+		end
+	end
+	return compared > 0
 end
 
 local PickCard = MovesetPage:Card({ Title = "Player", Icon = "users", Desc = "Whose moveset to show" })
@@ -4342,9 +4361,17 @@ local function refreshMoveset()
 	current, why = movesetNow()
 	local mine = shown.player == LocalPlayer
 	local slot = tonumber(shown.view) ~= nil
-	saveButton:SetVisible(mine and slot)
-	loadButton:SetVisible(mine and slot and current ~= nil)
-	copyButton:SetVisible(not mine and current ~= nil)
+	-- nothing to do when it is already the same: your save N as you are now (no Save / Load), or their moveset as
+	-- yours (the same save, or now: no Copy)
+	local sameAsMine
+	if mine then
+		sameAsMine = slot and sameMoveset(current, (movesetOf(LocalPlayer, "Now")), movesetNames)
+	else
+		sameAsMine = sameMoveset(current, (movesetOf(LocalPlayer, shown.view)), copyKeys)
+	end
+	saveButton:SetVisible(mine and slot and not sameAsMine)
+	loadButton:SetVisible(mine and slot and current ~= nil and not sameAsMine)
+	copyButton:SetVisible(not mine and current ~= nil and not sameAsMine)
 	local who = shown.player == LocalPlayer and "You" or (shown.player and shown.player.DisplayName or "?")
 	status:Set(why and (who .. ": " .. why) or (who .. " · " .. (shown.view == "Now" and "now" or ("save " .. shown.view))))
 	status:SetDot(why and "warning" or "success")
@@ -4527,10 +4554,10 @@ do
 	mechCard:Toggle({ Title = "Anti FreeFall", Desc = "No skydiving state", Flag = "mc_freefall", Default = false, Callback = function(v) setPassive("AntiFreeFall", v) end })
 	mechCard:Toggle({ Title = "Anti Mode Fly", Desc = "No mode flight", Flag = "mc_modefly", Default = false, Callback = function(v) setPassive("AntiModeFly", v) end })
 	mechCard:Toggle({ Title = "Anti Wall Walk", Desc = "No wall walkin", Flag = "mc_wallwalk", Default = false, Callback = function(v) setPassive("AntiWallWalk", v) end })
-	mechCard:Toggle({ Title = "Auto Perfect Block", Desc = "Blocks big hits (200K+) by itself", Flag = "mc_perfectblock", Default = false,
+	pages.DefenseCard:Toggle({ Title = "Auto Perfect Block", Desc = "Blocks big hits (200K+) by itself", Flag = "mc_perfectblock", Default = false,
 		Callback = function(v) mech.PerfectBlock = v end })
 
-	local resetCard = mechPage:Card({ Title = "Auto reset", Icon = "heart-pulse", Side = "Right" })
+	local resetCard = pages.Defense:Card({ Title = "Auto reset", Icon = "heart-pulse", Side = "Right" })
 	resetCard:Toggle({ Title = "Auto reset at low HP", Desc = "Resets at da hp u pick", Flag = "mc_lowhp", Default = false, Callback = function(v) mech.LowHP = v end })
 	resetCard:Slider({ Title = "Health threshold", Flag = "mc_lowhpat", Min = 1, Max = 99, Default = 10, Suffix = "%",
 		DependsOn = { Flag = "mc_lowhp", Reason = "" }, Callback = function(v) mech.LowHPAt = v end })
@@ -4797,7 +4824,7 @@ do
 		end
 	end
 	hub.Cleanup[#hub.Cleanup + 1] = function() if skillModule then skillModule.stop() skillModule = nil end end
-	local skillCard = mechPage:Card({ Title = "Skill speed", Icon = "zap", Side = "Right", Desc = "How fast these skills fly" })
+	local skillCard = pages.Defense:Card({ Title = "Skill speed", Icon = "zap", Side = "Right", Desc = "How fast these skills fly" })
 	for _, s in ipairs(skillCfg) do
 		skillCard:Toggle({ Title = s.title, Desc = s.desc, Flag = "sk_" .. s.id:lower(), Default = false,
 			Callback = function(on) skillOn[s.id] = on reconcileSkills() end,
@@ -5046,6 +5073,7 @@ do
 		fixCard:Toggle({ Title = item[2], Desc = item[3], Flag = "fx_" .. item[1]:lower(), Default = false,
 			Callback = function(on) setFix(item[1], on) end })
 	end
+	pages.buildCamera(GraphicsPage)                              -- Camera (FOV, unlock zoom), from Player › Movement
 
 	----- Outfit -----
 	-- Cloak and accessory slots through the same remote as the colours: startevent:FireServer(slot, "<prefix><number>").
