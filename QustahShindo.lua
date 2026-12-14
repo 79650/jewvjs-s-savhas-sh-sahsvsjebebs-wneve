@@ -4,9 +4,29 @@
 local rawLink = "https://raw.githubusercontent.com/79650/jewvjs-s-savhas-sh-sahsvsjebebs-wneve/refs/heads/main/QustahShindo.lua"
 
 local env = (getgenv and getgenv()) or _G
--- the code queued for teleports: always the latest hub from GitHub (the ?t= query, new each time, skips GitHub's and
--- the executor's 5-minute cache of the raw file, so a fresh push is picked up on the very next teleport)
-local function reloadSource() return ('loadstring(game:HttpGet(%q .. "?t=" .. os.time(), true))()'):format(rawLink) end
+-- Every file the hub downloads comes from raw GitHub first and from jsDelivr when raw fails (some connections get raw
+-- requests reset, each one then hangs). jsDelivr keeps a branch's files for up to 12 hours after a push, so it is
+-- only the fallback. The ?t= query, new each time, skips the 5-minute cache of raw files (GitHub's and the executor's),
+-- so a fresh push is picked up at once.
+local function mirrorOf(url)
+	return (url:gsub("^https://raw%.githubusercontent%.com/([^/]+)/([^/]+)/refs/heads/([^/]+)/", "https://cdn.jsdelivr.net/gh/%1/%2@%3/"))
+end
+-- the file's text, or nil and why each source failed
+local function fetch(url)
+	local problems = {}
+	for _, source in ipairs({ url, mirrorOf(url) }) do
+		local ok, text = pcall(function() return game:HttpGet(source .. "?t=" .. os.time(), true) end)
+		if ok and type(text) == "string" and #text > 0 then return text end
+		problems[#problems + 1] = (source:match("^https://([^/]+)") or source) .. ": " .. (ok and "empty answer" or tostring(text))
+	end
+	return nil, table.concat(problems, "; ")
+end
+-- the code queued for teleports: always the latest hub, from the same two sources
+local function reloadSource()
+	return ('local function get(url) local ok, text = pcall(function() return game:HttpGet(url .. "?t=" .. os.time(), true) end) '
+		.. 'if ok and type(text) == "string" and #text > 0 then return text end end\n'
+		.. 'loadstring(get(%q) or get(%q))()'):format(rawLink, mirrorOf(rawLink))
+end
 
 if game.GameId ~= 1511883870 then                               -- Shindo Life only
 	warn("Qustāh Shindo: this game is not Shindo Life, script not loaded")
@@ -76,9 +96,14 @@ if workspace:FindFirstChild("bossbattle") and canReadMentor and autoMentor then
 	return
 end
 
--- the ?t= query skips executor and CDN caches, so a fresh start always gets the latest lib (and its icon sheet);
--- the Shindo files, Auto Spin RELL and the hub's own teleport reload are fetched the same way
-local Lib = loadstring(game:HttpGet("https://raw.githubusercontent.com/79650/gwanjkcdsjawbdnjascdas-ui-lib/refs/heads/main/qustah-ui-lib/dist/qustah-ui-lib.lua?t=" .. tostring(os.time()), true))()
+-- the UI lib (raw GitHub, then jsDelivr; see fetch at the top): a clear error when neither works
+local Lib
+do
+	local source, problems = fetch("https://raw.githubusercontent.com/79650/gwanjkcdsjawbdnjascdas-ui-lib/refs/heads/main/qustah-ui-lib/dist/qustah-ui-lib.lua")
+	local chunk, compileError = source and loadstring(source)
+	if not chunk then error("[Qustah Shindo] the UI lib could not be loaded: " .. tostring(problems or compileError), 0) end
+	Lib = chunk()
+end
 ----- Shindo files -----
 -- The ESP (bar presets, the panels, the menu preview) and the teleport locations live in their own raw files, next
 -- to Auto Spin RELL. A file that does not load leaves the hub working without it: the ESP becomes a stub (no panels,
@@ -89,7 +114,9 @@ local fileErrors = {}
 local function loadShindoFile(name, valid, ...)
     local args = table.pack(...)
     local ok, result = pcall(function()
-        local chunk, err = loadstring(game:HttpGet(shindoFiles .. name .. "?t=" .. os.time(), true))
+        local source, problems = fetch(shindoFiles .. name)
+        if not source then error(problems, 0) end
+        local chunk, err = loadstring(source)
         if not chunk then error(err, 0) end
         local value = chunk()
         if type(value) == "function" then value = value(table.unpack(args, 1, args.n)) end
@@ -3303,15 +3330,15 @@ if Tabs.Spin then                                                 -- main menu o
 		queuePermission(rellStopFile, not env.RELL_NOQUEUE)
 		env.RELLOpening = true
 		env.RELL_BOOT_CANCEL = false
-		local okGet, src = pcall(function() return game:HttpGet(rellLink .. "?t=" .. os.time(), true) end)
+		local src = fetch(rellLink)
 		if not hub.Running or env.RELL_BOOT_CANCEL then
 			env.RELLOpening = false
 			return false
 		end
-		local fn = okGet and type(src) == "string" and loadstring(src)
+		local fn = src and loadstring(src)
 		if not fn then
 			env.RELLOpening = false
-			notify("Auto Spin RELL", "Couldn't download the script (raw link)", "triangle-alert", "danger")
+			notify("Auto Spin RELL", "Couldn't download the script (raw GitHub and jsDelivr)", "triangle-alert", "danger")
 			return false
 		end
 		task.spawn(function()                                  -- it waits for the menu to load while opening: do not lock the button
