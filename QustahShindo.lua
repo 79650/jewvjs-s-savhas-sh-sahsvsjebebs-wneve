@@ -2702,8 +2702,13 @@ do
 	function kenjutsu.train(slot)
 		local code, exp = kenjutsu.training(slot)
 		if not code then return notify("Kenjutsu", "No kenjutsu in slot " .. slot, "triangle-alert", "warning") end
-		if exp >= 5 then return notify("Kenjutsu", toLabel(code) .. " is already maxed", "triangle-alert", "warning") end
+		if exp >= 5 then return notify("Kenjutsu", kenjutsu.label(code) .. " is already maxed", "triangle-alert", "warning") end
 		fire(slot == 2 and "trainkenmaster2" or "trainkenmaster")
+	end
+	function kenjutsu.label(code)
+		local aj = ReplicatedStorage:FindFirstChild("alljutsu")
+		local styles = aj and aj:FindFirstChild("ALLKENSTYLES")
+		return labelFor(code, styles and styles:FindFirstChild(code))
 	end
 	function kenjutsu.hasSecond()
 		local st = statz()
@@ -2750,6 +2755,7 @@ do
 	for _, name in ipairs(mentors) do mentorRows[name] = progressCard:Info({ Title = name, Value = "-", Dot = "muted" }) end
 	kenjutsu.rows = { progressCard:Info({ Title = "Kenjutsu", Value = "-", Dot = "muted" }),
 		progressCard:Info({ Title = "Kenjutsu 2", Value = "-", Dot = "muted" }) }
+	kenjutsu.rows[2]:SetVisible(kenjutsu.hasSecond())
 	local todayHead = progressCard:HeaderText({ Text = "" })
 	-- the running training: min / max (the server's count), time left in s, and its "Starting in" text while it counts down
 	local function missionAmounts()
@@ -2791,7 +2797,7 @@ do
 		for slot, row in ipairs(kenjutsu.rows) do
 			local code, exp, maxExp = kenjutsu.training(slot)
 			local maxed = code and exp >= 5                          -- (the game's own limit, whatever maxexp says)
-			row:Set(code and (toLabel(code) .. " · " .. (maxed and "Maxed" or (exp .. "/" .. maxExp))) or "None")
+			row:Set(code and (kenjutsu.label(code) .. " · " .. (maxed and "Maxed" or (exp .. "/" .. maxExp))) or "None")
 			row:SetDot(not code and "muted" or (maxed and "success" or "accent"))
 		end
 		local amount, maxAmount = missionAmounts()
@@ -4206,10 +4212,15 @@ local MovesetPage = Tabs.Loadout:Page("Movesets", { Compact = true })
 local keyOrder = { "r", "t", "y", "f", "g", "h", "c", "v", "b", "n", "z", "wep", "wep2", "wep3" }
 local keyTitles = { wep = "Weapon 1", wep2 = "Weapon 2", wep3 = "Weapon 3" }
 local shown = { player = LocalPlayer, view = "Now" }             -- whose moveset, and which: "Now" or a save "1".."5"
-local function moveLabel(code)
+local function moveLabel(code)                                 -- the game's name: jutsu, kenjutsu or fighting style
 	if type(code) ~= "string" or code == "" then return "Empty" end
 	local aj = ReplicatedStorage:FindFirstChild("alljutsu")
-	return labelFor(code, aj and aj:FindFirstChild(code))
+	local found = aj and aj:FindFirstChild(code)
+	for _, folder in ipairs({ "ALLKENSTYLES", "FIGHTINGSTYLES" }) do
+		local f = not found and aj and aj:FindFirstChild(folder)
+		found = found or (f and f:FindFirstChild(code))
+	end
+	return labelFor(code, found)
 end
 local function valueIn(folder, name)
 	local v = folder and folder:FindFirstChild(name)
