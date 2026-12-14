@@ -2656,8 +2656,23 @@ do
 
 	----- Mentor -----
 	local mentors = { "Narumaki", "Jiso Seishin", "Shindai Akuma", "Ryuji Kenichi", "Bruce Kenichi" }
+	-- Layout A: on the left the Mentor card with two tabs (Auto: the switch, today's five, Go to mentor; Kenjutsu: each
+	-- slot's training out of 5 and its Train button); on the right your mentor's card (only your own mentor trains you
+	-- until you reset it): the running training, what comes next and when the day resets
+	do
 	local mentorCard = MentorPage:Card({ Title = "Mentor", Icon = "graduation-cap" })
-	mentorCard:Button({ Title = "Go to mentor", Icon = "map-pin", Style = "Primary", Callback = function()
+	local mentorTabs = mentorCard:Tabs({ "Auto", "Kenjutsu" })
+	-- Auto mentor: takes your mentor's next training when none is running and does it (push-ups, tree jumps, accuracy,
+	-- deflecting). The fifth (boss) runs on the boss map without the menu; see "Mentor boss (headless)" at the top.
+	mentorTabs.Auto:Toggle({ Title = "Auto mentor", Desc = "Takes da mentor missions nd does em", Flag = "mt_auto", Default = false, Callback = function(v)
+		farm.MentorAuto = v
+		if not v then farm.MentorTask, hub.MentorPendingUntil = nil, nil end
+		pcall(function()
+			if v then writefile(mentorAutoFile, "1") queueHub() elseif isfile(mentorAutoFile) then delfile(mentorAutoFile) end
+		end)
+	end })
+	local todayBar = mentorTabs.Auto:Progress({ Title = "Today", Steps = 5, Value = 0 })
+	mentorTabs.Auto:Button({ Title = "Go to mentor", Style = "Primary", Callback = function()
 		local sensei = workspace:FindFirstChild("sensei")
 		if sensei and sensei:FindFirstChild("missions") then
 			-- your own mentor first (only it trains you), else the one on this map
@@ -2677,18 +2692,10 @@ do
 		end
 		notify("Mentor", "No mentor on this map", "triangle-alert", "warning")
 	end })
-	-- Auto mentor: takes your mentor's next training when none is running and does it (push-ups, tree jumps, accuracy,
-	-- deflecting). The fifth (boss) runs on the boss map without the menu; see "Mentor boss (headless)" at the top.
-	mentorCard:Toggle({ Title = "Auto mentor", Desc = "Takes da mentor missions nd does em", Flag = "mt_auto", Default = false, Callback = function(v)
-		farm.MentorAuto = v
-		if not v then farm.MentorTask, hub.MentorPendingUntil = nil, nil end
-		pcall(function()
-			if v then writefile(mentorAutoFile, "1") queueHub() elseif isfile(mentorAutoFile) then delfile(mentorAutoFile) end
-		end)
-	end })
-	-- Kenjutsu training: each kenjutsu slot trains its style up to 5 (statz.genkailevel["<style>trainer"].exp), as the
-	-- game's own Train buttons check; slot 2 needs the second kenjutsu slot (statz.unlocked.kenjutsuslot2)
-	local kenjutsu = {}                                         -- (one local: this block is near Lua's 200-local limit)
+
+	-- Kenjutsu: each slot trains its style up to 5 (statz.genkailevel["<style>trainer"].exp), as the game's own Train
+	-- buttons check; slot 2 needs the second kenjutsu slot (statz.unlocked.kenjutsuslot2)
+	local kenjutsu = {}
 	function kenjutsu.training(slot)
 		local st = statz()
 		local style = st and st:FindFirstChild(slot == 2 and "breathingstyle2" or "breathingstyle")
@@ -2699,64 +2706,54 @@ do
 		local exp, maxExp = trainer and trainer:FindFirstChild("exp"), trainer and trainer:FindFirstChild("maxexp")
 		return code, exp and tonumber(exp.Value) or 0, maxExp and tonumber(maxExp.Value) or 5
 	end
+	function kenjutsu.label(code)
+		local aj = ReplicatedStorage:FindFirstChild("alljutsu")
+		local styles = aj and aj:FindFirstChild("ALLKENSTYLES")
+		return labelFor(code, styles and styles:FindFirstChild(code))
+	end
 	function kenjutsu.train(slot)
 		local code, exp = kenjutsu.training(slot)
 		if not code then return notify("Kenjutsu", "No kenjutsu in slot " .. slot, "triangle-alert", "warning") end
 		if exp >= 5 then return notify("Kenjutsu", kenjutsu.label(code) .. " is already maxed", "triangle-alert", "warning") end
 		fire(slot == 2 and "trainkenmaster2" or "trainkenmaster")
 	end
-	function kenjutsu.label(code)
-		local aj = ReplicatedStorage:FindFirstChild("alljutsu")
-		local styles = aj and aj:FindFirstChild("ALLKENSTYLES")
-		return labelFor(code, styles and styles:FindFirstChild(code))
-	end
 	function kenjutsu.hasSecond()
 		local st = statz()
 		return st and st:FindFirstChild("unlocked") and st.unlocked:FindFirstChild("kenjutsuslot2") ~= nil
 	end
-	mentorCard:Button({ Title = "Kenjutsu training", Icon = "sword", Callback = function() kenjutsu.train(1) end })
-	kenjutsu.button2 = mentorCard:Button({ Title = "Kenjutsu training 2", Icon = "sword", Callback = function() kenjutsu.train(2) end })
-	kenjutsu.button2:SetVisible(kenjutsu.hasSecond())
-	local taskNames = { punch = "Push-ups", tree = "Tree jumps", shoot = "Accuracy", deflect = "Deflecting", boss = "Boss" }
+	kenjutsu.bars = { mentorTabs.Kenjutsu:Progress({ Title = "Kenjutsu", Steps = 5, Value = 0 }),
+		mentorTabs.Kenjutsu:Progress({ Title = "Kenjutsu 2", Steps = 5, Value = 0 }) }
+	local trainRow = mentorTabs.Kenjutsu:Row()
+	trainRow:Button({ Title = "Train 1", Callback = function() kenjutsu.train(1) end })
+	kenjutsu.button2 = trainRow:Button({ Title = "Train 2", Callback = function() kenjutsu.train(2) end })
+
+	-- your mentor: the card is titled with its name
+	local taskNames = { punch = "Push-ups", tree = "Tree jumps", shoot = "Accuracy", deflect = "Deflecting", boss = "Sensei fight" }
 	local function clock(seconds) return string.format("%d:%02d", math.floor(seconds / 3600), math.floor(seconds % 3600 / 60)) end
-	liveStatus(mentorCard, "Mentor", function()
+	local mineCard = MentorPage:Card({ Title = "Mentor", Icon = "activity", Side = "Right" })
+	liveStatus(mineCard, "Mentor", function()
 		if not farm.MentorAuto then return nil end
 		local running, _, starting = mentorMission()
 		if running and starting then return taskNames[running] .. " soon", "accent" end
 		local current = farm.MentorTask or running or mentorTaskFromUI()
 		if current then return taskNames[current] or tostring(current), "success" end
 		if (hub.MentorPendingUntil or 0) > os.clock() then return "Taking a mission", "success" end
-		if farm.MentorAuto then
-			local mine = myMentor()
-			local nextTask, why, today = mentorNext(mine)
-			if why == "maxed" then return "Mentor maxed", "muted" end
-			if why == "done" then
-				local left = resetLeft(mine)
-				return "Done today" .. (left and (" · ~" .. clock(left)) or ""), "muted"
-			end
-			if hub.MentorElsewhere then return "Mentor on another map", "warning" end
-			if nextTask then return "Next: " .. taskNames[nextTask] .. " (" .. (today + 1) .. "/5)", "warning" end
-		end
+		local mine = myMentor()
+		local _, why = mentorNext(mine)
+		if why == "maxed" then return "Mentor maxed", "muted" end
+		if why == "done" then return "Done today", "muted" end
+		if hub.MentorElsewhere then return "Mentor on another map", "warning" end
 		return "Waiting for a mission", "warning"
 	end, { Tab = "Farm" })
-
-	-- Progress: read from statz.senseifolder (trainings done per mentor, today's count, completed) and the
-	-- running mission's amount / maxamount when the game gives one
-	local progressCard = MentorPage:Card({ Title = "Progress", Icon = "activity", Side = "Right" })
-	local missionNote = ""                                       -- time left, or "Starting in 7s" (under the bar)
-	local mentorNow = progressCard:Info({ Title = "Current mentor", Value = "-" })
+	local missionNote = ""                                       -- time left, or "Starting in 7s" (after the numbers)
 	local missionActive = false
-	local missionBar = progressCard:Progress({ Title = "Current mission", Value = 0, Max = 1,
+	local missionBar = mineCard:Progress({ Title = "Current mission", Value = 0, Max = 1,
 		Format = function(value, maxValue)
 			if not missionActive then return "No mission" end
 			return tostring(value) .. " / " .. tostring(maxValue) .. (missionNote ~= "" and (" · " .. missionNote) or "")
 		end })
-	local mentorRows = {}
-	for _, name in ipairs(mentors) do mentorRows[name] = progressCard:Info({ Title = name, Value = "-", Dot = "muted" }) end
-	kenjutsu.rows = { progressCard:Info({ Title = "Kenjutsu", Value = "-", Dot = "muted" }),
-		progressCard:Info({ Title = "Kenjutsu 2", Value = "-", Dot = "muted" }) }
-	kenjutsu.rows[2]:SetVisible(kenjutsu.hasSecond())
-	local todayHead = progressCard:HeaderText({ Text = "" })
+	local nextRow = mineCard:Info({ Title = "Next", Value = "-" })
+	local resetRow = mineCard:Info({ Title = "Reset", Value = "-" })
 	-- the running training: min / max (the server's count), time left in s, and its "Starting in" text while it counts down
 	local function missionAmounts()
 		local task, mission, starting = mentorMission()
@@ -2766,50 +2763,46 @@ do
 		if maxAmount <= 0 then return nil end
 		local text = mission:FindFirstChild("text")
 		missionNote = starting and tostring(text.Value) or (timeLeft and string.format("%d:%02d left", math.floor(timeLeft / 60), timeLeft % 60) or "")
-		return amount, maxAmount
+		return amount, maxAmount, task
 	end
-	loop("Mentor progress", 1, whenVisible(progressCard.frame, function()
-		local st = statz()
-		local folder = st and st:FindFirstChild("senseifolder")
-		local current = st and st:FindFirstChild("currentsensei")
-		mentorNow:Set(current and current.Value ~= "" and tostring(current.Value) or "None")
-		local todayTotal = 0
-		for name, row in pairs(mentorRows) do
-			local v = folder and folder:FindFirstChild(name)
-			if v then
-				local done = v:FindFirstChild("completed")
-				local today = tonumber(v:FindFirstChild("dailytrainings") and v.dailytrainings.Value) or 0
-				todayTotal = todayTotal + today
-				local maxed = (done and done.Value) or (tonumber(v.Value) or 0) >= 100
-				if today >= 5 then noteMentorDone(name) end
-				local left = today >= 5 and resetLeft(name)
-				row:Set(maxed and "Completed" or string.format("%d/5 today%s", today, left and (" · ~" .. clock(left)) or ""))
-				row:SetDot(maxed and "success" or (today > 0 and "accent" or "muted"))
-			else
-				row:Set("-")
-				row:SetDot("muted")
-			end
+	local function refreshMentor()
+		local mine = myMentor()
+		mineCard:SetTitle(mine or "No mentor")
+		local nextTask, why, today = mentorNext(mine)
+		today = today or 0
+		if why == "done" or today >= 5 then noteMentorDone(mine) end
+		todayBar:Set(math.min(today, 5))
+		todayBar:SetColor(today >= 5 and "success" or nil)
+		local left = mine and resetLeft(mine)
+		if why == "maxed" then
+			nextRow:Set("Maxed out")
+		elseif why == "done" or today >= 5 then
+			nextRow:Set("Done today")
+		elseif nextTask then
+			nextRow:Set(taskNames[nextTask] .. " (" .. (today + 1) .. "/5)")
+		else
+			nextRow:Set("-")
 		end
-		todayHead:Set(folder and ("Today " .. todayTotal) or "")
+		resetRow:Set(left and ("~" .. clock(left)) or "-")
+		local amount, maxAmount, task = missionAmounts()
+		missionActive = amount ~= nil
+		missionBar:SetTitle(task and taskNames[task] or "Current mission")
+		missionBar:SetMax(amount and maxAmount or 1)
+		missionBar:Set(amount or 0)
+		-- Kenjutsu: one bar per slot, titled with its style; the second only with the second slot
 		local second = kenjutsu.hasSecond()
 		kenjutsu.button2:SetVisible(second)
-		kenjutsu.rows[2]:SetVisible(second)
-		for slot, row in ipairs(kenjutsu.rows) do
-			local code, exp, maxExp = kenjutsu.training(slot)
-			local maxed = code and exp >= 5                          -- (the game's own limit, whatever maxexp says)
-			row:Set(code and (kenjutsu.label(code) .. " · " .. (maxed and "Maxed" or (exp .. "/" .. maxExp))) or "None")
-			row:SetDot(not code and "muted" or (maxed and "success" or "accent"))
+		kenjutsu.bars[2]:SetVisible(second)
+		for slot, bar in ipairs(kenjutsu.bars) do
+			local code, exp = kenjutsu.training(slot)
+			bar:SetTitle(code and kenjutsu.label(code) or ("Kenjutsu" .. (slot == 2 and " 2" or "") .. " · none"))
+			bar:Set(code and math.min(exp, 5) or 0)
+			bar:SetColor(code and exp >= 5 and "success" or nil)
 		end
-		local amount, maxAmount = missionAmounts()
-		missionActive = amount ~= nil
-		if amount then
-			missionBar:SetMax(maxAmount)
-			missionBar:Set(amount)
-		else
-			missionBar:SetMax(1)
-			missionBar:Set(0)
-		end
-	end))
+	end
+	refreshMentor()
+	loop("Mentor progress", 1, whenVisible(mineCard.frame, refreshMentor))
+	end
 	-- a task runs when its toggle is on or Auto mentor picked it
 	local function doing(task) return farm.MentorTask == task end
 	-- where the kunai targets stand, from each map's mentor (as DogeHub has them)
