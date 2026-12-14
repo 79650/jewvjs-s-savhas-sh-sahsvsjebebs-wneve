@@ -3870,9 +3870,13 @@ do
 		task.wait(1)                                              -- (after the game has dressed the character)
 		if hub.Running and hairColor then paintHair(hairColor) end
 	end)
+	-- haircolor also goes out as haircolor2 (the second hair piece; the game keeps no saved value for it)
 	local function sendColor(part, color)
 		if not send(part, color) then return false end
-		if part == "haircolor" then paintHair(color) end
+		if part == "haircolor" then
+			send("haircolor2", color)
+			paintHair(color)
+		end
 		return true
 	end
 
@@ -3886,6 +3890,13 @@ do
 		RightLowerLeg = true, RightFoot = true }
 	local function previewPart(part, model)
 		if bodyParts[part.Name] and part.Parent == model then return "skin" end
+		-- the hair pieces: everything under Customize.Hair / Customize.Hair2 (and any other Hair* there)
+		local customize = model:FindFirstChild("Customize")
+		if customize and part:IsDescendantOf(customize) then
+			local piece = part
+			while piece.Parent ~= customize do piece = piece.Parent end
+			if piece.Name:lower():find("^hair") then return "haircolor" end
+		end
 		local node = part
 		while node and node ~= model do
 			local name = node.Name:lower()
@@ -3902,7 +3913,13 @@ do
 			if d:IsA("BasePart") then
 				local part = previewPart(d, model)
 				local color = part and (animated[part] or colors[part])
-				if color then pcall(function() d.Color = color end) end
+				if color then
+					pcall(function() d.Color = color end)
+					-- a SurfaceAppearance draws over the part colour: tint it too
+					for _, look in ipairs(d:GetChildren()) do
+						if look:IsA("SurfaceAppearance") then pcall(function() look.Color = color end) end
+					end
+				end
 			elseif d:IsA("BodyColors") then
 				d:Destroy()                                           -- (it would paint the body over our colour)
 			end
@@ -3936,7 +3953,9 @@ do
 				sent += 1
 			end
 		end
-		if sent > 0 then notify("Character colors", "Colors sent" .. (skipped > 0 and " (rainbow parts skipped)" or ""), "palette")
+		if sent > 0 then
+			notify("Character colors", "Colors sent" .. (skipped > 0 and " (rainbow parts skipped)" or ""), "palette")
+			task.delay(1.5, function() previewOf = nil end)       -- (the preview takes your character again, as the game dressed it)
 		else notify("Character colors", skipped > 0 and "Turn the rainbow off first" or "Could not send the colors", "triangle-alert", "warning") end
 	end })
 	function readColors()
