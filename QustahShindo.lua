@@ -3642,13 +3642,11 @@ do
 
 	local places = {}
 	for _, p in ipairs(here) do places[#places + 1] = { Title = p[1], Position = Vector3.new(p[2], p[3], p[4]) } end
-	if #places == 0 then
-		tpTabs.Places:Label("No saved places on this map")
-	else
-		tpTabs.Places:LocationList({ Items = places, Rows = 6, Icon = false, Placeholder = "Search " .. #places .. " places",
-			Empty = "No place with that name", Origin = myPosition,
-			Callback = function(item) tpTo(CFrame.new(item.Position)) end })
-	end
+	-- (a map with no saved places gets the same list as the other tabs, with its empty line in the middle)
+	tpTabs.Places:LocationList({ Items = places, Rows = 6, Icon = false,
+		Placeholder = #places > 0 and ("Search " .. #places .. " places") or "Search places…",
+		Empty = #places > 0 and "No place with that name" or "No saved places on this map", Origin = myPosition,
+		Callback = function(item) tpTo(CFrame.new(item.Position)) end })
 
 	-- the part to stand next to: the thing itself, its root, its primary part or any part inside it
 	local function partOf(inst)
