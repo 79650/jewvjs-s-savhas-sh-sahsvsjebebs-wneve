@@ -1492,7 +1492,7 @@ end
 do
 local Combat = pages.Aim
 -- one Silent Aim card with two tabs: Main (on / off, hit chance, part, priority, spread, hooks) and Checks (who and how far)
-local AimCard = Combat:Card({ Title = "Silent Aim", Icon = "target", Desc = "Bends ur shots without movin da camera" })
+local AimCard = Combat:Card({ Title = "Silent Aim", Icon = "pistol", Desc = "Bends ur shots without movin da camera" })
 local aimTabs = AimCard:Tabs({ "Main", "Checks" })
 local Aim = aimTabs.Main
 if not CanHook then
@@ -1540,7 +1540,7 @@ Checks:Slider({ Title = "Prediction strength", Flag = "sa_predstr", Min = 0, Max
 
 -- Right column: one FOV card with two tabs, Circle (on / off, size, origin) and Style (sides, thickness, colour,
 -- fill with its own colour and opacity, target line). The circle shows while silent aim is on.
-local FovCard = Combat:Card({ Title = "FOV", Icon = "circle-dashed", Side = "Right" })
+local FovCard = Combat:Card({ Title = "FOV", Icon = "locate", Side = "Right" })
 local fovTabs = FovCard:Tabs({ "Circle", "Style" })
 local FovStyle = fovTabs.Style
 FovCard = fovTabs.Circle
@@ -1568,7 +1568,7 @@ local EspPage = Visuals:Page("ESP")
 
 -- Card tabs: ESP (Range / Performance), Elements (Text / Health / Mode) on the left; Preview and Chams (Fill / Outline)
 -- on the right; Target pins below.
-local General = EspPage:Card({ Title = "ESP", Icon = "radar", Side = "Left" })
+local General = EspPage:Card({ Title = "ESP", Icon = "brick-wall", Side = "Left" })
 General:Toggle({ Title = "ESP enabled", Desc = "Info over every player", Flag = "esp_enabled", Default = true, Bindable = true,
     Callback = function(on)
         settings.ESP_Enabled = on
@@ -2044,7 +2044,7 @@ hub.MoveStops = moveStops                                           -- for tests
 local moveTab = movementPage
 moveStops.flyFov = Move.flyFov()                                    -- FOV protection is always on
 
-local Basic = moveTab:Card({ Title = "Movement", Icon = "footprints" })
+local Basic = moveTab:Card({ Title = "Movement", Icon = "move" })
 Basic:Toggle({ Title = "Always run", Desc = "Sprints without holdin shift", Flag = "mv_run", Default = false, Callback = moveToggle("alwaysRun") })
 Basic:Toggle({ Title = "NoClip", Desc = "Walk through walls", Flag = "p_noclip", Default = false, Callback = set("NoClip") })
 Basic:Toggle({ Title = "Click TP", Desc = "Teleports where u click", Flag = "p_clicktp", Default = false, Callback = set("ClickTP") })
@@ -2916,7 +2916,7 @@ do
 	if isfile and pcall(isfile, mentorAutoFile) and isfile(mentorAutoFile) then task.defer(function() Window:SetFlag("mt_auto", true) end) end
 
 	----- Daily -----
-	local autoDailyCard = DailyPage:Card({ Title = "Auto daily", Icon = "repeat", Side = "Left" })
+	local autoDailyCard = DailyPage:Card({ Title = "Auto daily", Icon = "calendar", Side = "Left" })
 	autoDailyCard:HeaderButton({ Title = "Claim all", Callback = function()      -- claims every daily and main mission
 		-- a quest worth claiming: not claimed yet and, when the game says how far it is, finished (as the game's own
 		-- Claim buttons check before sending)
@@ -3433,7 +3433,7 @@ do
 	-- Mechanics); Player › General keeps the kill aura, display rank and anti-AFK
 	local Game = pages.Defense:Card({ Title = "Defense", Icon = "shield-half", Side = "Left" })
 	pages.DefenseCard = Game
-	local PlayerCard = playerTab:Card({ Title = "Player", Icon = "user", Side = "Left" })
+	local PlayerCard = playerTab:Card({ Title = "Player", Icon = "smile", Side = "Left" })
 	Game:Toggle({ Title = "Disable in combat", Desc = "Lets u tp / leave mid fight", Flag = "sh_nocombat", Default = false, Callback = function(v) shindo.NoCombat = v end })
 	Game:Toggle({ Title = "Immortal", Desc = "Gets up right away when knocked", Flag = "sh_immortal", Default = false,
 		Callback = function(v) shindo.Immortal = v end })
@@ -4009,7 +4009,7 @@ do
 		setGroup("hair", rainbowOn and rainbowParts ~= "Body")
 		setGroup("body", rainbowOn and rainbowParts ~= "Hair")
 	end
-	local rb = colorsPage:Card({ Title = "Rainbow", Icon = "rainbow", Side = "Right" })          -- (above Outfit)
+	local rb = colorsPage:Card({ Title = "Rainbow", Icon = "droplets", Side = "Right" })          -- (above Outfit)
 	rb:HeaderSwitch({ Flag = "cc_rb", Default = false, Callback = function(on) rainbowOn = on syncRainbow() end })
 	rb:Segment({ Title = "Parts", Flag = "cc_rb_parts", Items = { "Hair", "Body", "Both" }, Default = "Both", Style = "Pills",
 		Callback = function(v) rainbowParts = v syncRainbow() end })
@@ -4423,11 +4423,11 @@ local copyButton = PickCard:Button({ Title = "Copy these moves to me", Style = "
 		.. (#missing > 0 and (" · u don't have " .. table.concat(missing, ", ")) or ""), "copy", #missing > 0 and "warning" or nil)
 end })
 
-local MovesCard = MovesetPage:Card({ Title = "Moves", Icon = "keyboard", Side = "Right" })
+local MovesCard = MovesetPage:Card({ Title = "Moves", Icon = "hand-fist", Side = "Right" })
 local movesTable
 movesTable = MovesCard:Table({ Height = 250, Sortable = false, Columns = { { Title = "Key", Width = 0.3 }, "Move" }, Items = {},
 	RowColor = function(row, index) return rowLit(movesTable)(row, index) end })
-local BuildCard = MovesetPage:Card({ Title = "Build", Icon = "layers" })
+local BuildCard = MovesetPage:Card({ Title = "Build", Icon = "toolbox" })
 local buildTable
 buildTable = BuildCard:Table({ Height = 124, Sortable = false, Columns = { { Title = "Slot", Width = 0.16 }, "Element", "Bloodline" }, Items = {},
 	RowColor = function(row, index) return rowLit(buildTable)(row, index) end })
@@ -4647,7 +4647,7 @@ do
 		end
 	end)
 
-	local mechCard = mechPage:Card({ Title = "Mechanics", Icon = "shield" })
+	local mechCard = mechPage:Card({ Title = "Mechanics", Icon = "wrench" })
 	mechCard:Toggle({ Title = "Anti FreeFall", Desc = "No skydiving state", Flag = "mc_freefall", Default = false, Callback = function(v) setPassive("AntiFreeFall", v) end })
 	mechCard:Toggle({ Title = "Anti Mode Fly", Desc = "No mode flight", Flag = "mc_modefly", Default = false, Callback = function(v) setPassive("AntiModeFly", v) end })
 	mechCard:Toggle({ Title = "Anti Wall Walk", Desc = "No wall walkin", Flag = "mc_wallwalk", Default = false, Callback = function(v) setPassive("AntiWallWalk", v) end })
