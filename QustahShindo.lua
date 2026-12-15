@@ -3039,14 +3039,20 @@ end
 -- Sub ability scrolls: the moves of the game's own Sub Abilities menu (Main.ingame.Menu.JutsuTab.<code>, in PlayerGui
 -- or ReplicatedStorage); weapons, bloodline stages and the rest are left out. The game keeps each scroll's spawn in
 -- workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM and once PM), location, rarity and drop
--- chance; the ones with no time drop from a boss. GLOBALTIME.globalesttime is the game's own clock (12-hour, no AM/PM;
--- the menu's "EST" text shows the same value). A spawned scroll stays about 25 minutes; the ones already over in the
--- current 12-hour round go to their own tab (Passed). Names come from REALNAME (of the code, or of it without its BOSSDROP / unlock
--- part), pictures from that menu, and "have it" from
--- statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without its BOSSDROP / unlock part).
+-- chance; the ones with no time drop from a boss. GLOBALTIME.globalesttime is the game's own clock (12-hour, no
+-- AM/PM; the menu's "EST" text shows the same value). A spawned scroll stays 25 minutes or until the next full hour,
+-- whichever comes first (the wiki's spawn list); the ones already over in the current 12-hour round go to their own
+-- tab (Passed). Names come from REALNAME (of the code, or of it without its BOSSDROP / unlock part), pictures from
+-- that menu, and "have it" from statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without
+-- its BOSSDROP / unlock part).
 do
 	local ScrollPage = Tabs.Farm:Page("Scrolls")
 	local scrolls = { HideOwned = true, Notify = false, NotifyBefore = 5, Life = 25, Told = {} }
+	-- minutes a scroll spawned at `at` (minutes into the round) stays: 25, cut short at the next full hour
+	local function lifeOf(at)
+		local toHour = 60 - at % 60
+		return math.min(scrolls.Life, toHour)
+	end
 
 	local function timeFolder() return workspace:FindFirstChild("GLOBALTIME") end
 	-- minutes into the game's 12-hour cycle, or nil before the clock is there
@@ -3144,7 +3150,8 @@ do
 					e.time, e.at = c.Value, (tonumber(h) % 12) * 60 + tonumber(m)
 					if now then
 						local since = (now - e.at) % 720
-						if since < scrolls.Life then e.left = scrolls.Life - since else e.wait = (e.at - now) % 720 end
+						local life = lifeOf(e.at)
+						if since < life then e.left = life - since else e.wait = (e.at - now) % 720 end
 						-- already over in this round; one early in the next round still counts when it is within the hour
 						if not e.left and e.at < now and e.wait > 60 then e.ago = since end
 					end
