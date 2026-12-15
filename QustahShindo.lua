@@ -3940,6 +3940,27 @@ do
 		end
 	end))
 
+	-- one picker open at a time; the preview eases onto your head while Hair or Beard is open (whole body otherwise)
+	local openPicker
+	local function headPieces(model)
+		local list = { model:FindFirstChild("Head") }
+		local customize = model:FindFirstChild("Customize")
+		for _, piece in ipairs(customize and customize:GetChildren() or {}) do
+			local name = piece.Name:lower()
+			if name:find("^hair") or name:find("beard") then list[#list + 1] = piece end
+		end
+		return list
+	end
+	local function onPickerOpen(key, open)
+		if open then
+			if openPicker and openPicker ~= key and pickers[openPicker] then pickers[openPicker]:SetOpen(false) end
+			openPicker = key
+			preview:Focus(key ~= "skin" and headPieces or nil)
+		elseif openPicker == key then
+			openPicker = nil
+			preview:Focus(nil)
+		end
+	end
 	-- each row gets its own Apply, shown only while the picked colour differs from the one you have
 	local function sameColor(a, b) return a ~= nil and b ~= nil and a:ToHex() == b:ToHex() end
 	local function updateAction(key)
@@ -3950,6 +3971,7 @@ do
 		colors[part.key] = currentColor(part.key)
 		pickers[part.key] = card:ColorPicker({ Title = part.title, Default = colors[part.key] or Color3.new(1, 1, 1),
 			RainbowButton = false,                                   -- (the Rainbow card on the right does that)
+			OnOpen = function(open) onPickerOpen(part.key, open) end,
 			Action = { Title = "Apply", Callback = function()
 				if not pickers[part.key].ActionVisible then return end   -- (the panel's Apply with nothing changed: just closes)
 				local color = colors[part.key]
