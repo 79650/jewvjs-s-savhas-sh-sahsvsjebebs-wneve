@@ -3228,17 +3228,9 @@ do
 	local dropList = listTabs["Boss drops"]:Table({ Height = 300, Search = true, Sortable = false,
 		Columns = { "Item", { Title = "Boss", Width = 0.4 }, { Title = "Chance", Width = 0.15 } }, Empty = "No boss drops" })
 
+	-- Settings: the filters first, then the switches, the clock and the owned count last
 	local settings = listTabs.Settings
-	local clockRow = settings:Info({ Title = "Game time (EST)", Value = "-" })
-	local ownedBar = settings:Progress({ Title = "Owned", Value = 0, Max = 1, Format = function(value, max) return value .. " / " .. max end })
 	local refreshLists
-	settings:Toggle({ Title = "Hide unlocked", Desc = "Leaves out da scrolls u already have", Flag = "sc_hideowned", Default = true,
-		Callback = function(v) scrolls.HideOwned = v if refreshLists then refreshLists() end end })
-	settings:Toggle({ Title = "Notify before spawn", Desc = "For scrolls u don't have yet", Flag = "sc_notify", Default = false,
-		Callback = function(v) scrolls.Notify = v end,
-		Slider = { Flag = "sc_notifymin", Min = 1, Max = 30, Default = 5, Suffix = " min", Callback = function(v) scrolls.NotifyBefore = v end } })
-	settings:Toggle({ Title = "My time", Desc = "Spawn and despawn in ur own clock instead of EST", Flag = "sc_mytime", Default = false,
-		Callback = function(v) scrolls.MyTime = v if refreshLists then refreshLists() end end })
 	settings:Dropdown({ Title = "Rarity", Flag = "sc_rarity", Default = "All", Items = { "All", "1/6 or rarer", "1/8 or rarer", "1/10" },
 		Callback = function(v) scrolls.MinRarity = rarityMin[v] or 0 if refreshLists then refreshLists() end end })
 	local mapsDrop = settings:Dropdown({ Title = "Maps", Flag = "sc_maps", Multi = true, NoneText = "All maps", Items = mapNames,
@@ -3247,7 +3239,22 @@ do
 			for _, name in ipairs(type(list) == "table" and list or {}) do scrolls.Maps[name] = true end
 			if refreshLists then refreshLists() end
 		end })
-	hub.ScrollSettings = settings                                   -- (the scroll snipe switches are added below)
+	settings:Toggle({ Title = "Hide unlocked", Desc = "Leaves out da scrolls u already have", Flag = "sc_hideowned", Default = true,
+		Callback = function(v) scrolls.HideOwned = v if refreshLists then refreshLists() end end })
+	settings:Toggle({ Title = "My time", Desc = "Spawn and despawn in ur own clock instead of EST", Flag = "sc_mytime", Default = false,
+		Callback = function(v) scrolls.MyTime = v if refreshLists then refreshLists() end end })
+	settings:Toggle({ Title = "Notify before spawn", Desc = "For scrolls u don't have yet", Flag = "sc_notify", Default = false,
+		Callback = function(v) scrolls.Notify = v end,
+		Slider = { Flag = "sc_notifymin", Min = 1, Max = 30, Default = 5, Suffix = " min", Callback = function(v) scrolls.NotifyBefore = v end } })
+	-- (the snipe loop lives with the Shindo farm code below and reads hub.ScrollSnipe)
+	hub.ScrollSnipe = { On = false, Spawn = true }
+	settings:Toggle({ Title = "Scroll snipe", Desc = "Grabs scrolls on ur map da moment they spawn", Flag = "sh_scroll", Default = false,
+		Callback = function(v) hub.ScrollSnipe.On = v end })
+	settings:Toggle({ Title = "Teleport to spawn after", Desc = "Back to spawn after a grab", Flag = "sh_scrollspawn", Default = true,
+		Callback = function(v) hub.ScrollSnipe.Spawn = v end })
+	settings:Divider()
+	local clockRow = settings:Info({ Title = "Game time (EST)", Value = "-" })
+	local ownedBar = settings:Progress({ Title = "Owned", Value = 0, Max = 1, Format = function(value, max) return value .. " / " .. max end })
 
 	function refreshLists()
 		local timed, drops, now, passed = readScrolls()
@@ -3704,7 +3711,7 @@ end
 ----- Player: Shindo -----
 do
 	local playerTab = playerPage                                      -- Game · NPC kill aura · Scroll snipe, with Misc / Spectate below
-	local shindo = { NoCombat = false, Unbreak = false, Scroll = false, ScrollSpawn = true }
+	local shindo = { NoCombat = false, Unbreak = false }
 
 	-- Combat › Defense: disable in combat, immortal, unbreakable blocks (Auto Perfect Block is added below them, in
 	-- Mechanics); Player › General keeps display rank and anti-AFK (the kill aura is in Farm › Quests › Farm options)
@@ -3803,9 +3810,6 @@ do
 		end)
 	end)
 
-	local Scroll = hub.ScrollSettings                              -- (Farm › Scrolls › Settings)
-	Scroll:Toggle({ Title = "Scroll snipe", Desc = "Grabs scrolls on ur map da moment they spawn", Flag = "sh_scroll", Default = false, Callback = function(v) shindo.Scroll = v end })
-	Scroll:Toggle({ Title = "Teleport to spawn after", Desc = "Back to spawn after a grab", Flag = "sh_scrollspawn", Default = true, Callback = function(v) shindo.ScrollSpawn = v end })
 	Aura:Toggle({ Title = "Anti-AFK", Desc = "No 20 min idle kick", Flag = "p_antiafk", Default = true, Callback = function(v)
 		if hub.SetAntiAfk then hub.SetAntiAfk(v) end
 	end })
@@ -3857,7 +3861,7 @@ do
 		return u and (u:FindFirstChild(name) or u:FindFirstChild(name .. "scroll"))
 	end
 	loop("Scroll snipe", 0.3, function()
-		if not shindo.Scroll or hub.FarmBusy or (hub.MentorBusy and hub.MentorBusy()) or inMission() then return end
+		if not hub.ScrollSnipe.On or hub.FarmBusy or (hub.MentorBusy and hub.MentorBusy()) or inMission() then return end
 		for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
 			for _, v in ipairs(folder:GetChildren()) do
 				local sh = v:IsA("Model") and v:FindFirstChild("sh")
@@ -3873,17 +3877,17 @@ do
 						hub.ScrollBusy = true
 						local ok, err = pcall(function()
 							for _ = 1, 12 do
-								if not hub.Running or not shindo.Scroll or inMission() then return end
+								if not hub.Running or not hub.ScrollSnipe.On or inMission() then return end
 								if hasScroll(v.Name) then
 									ignored[v] = true
 									notify("Scroll snipe", v.Name .. " collected", "scroll", "success")
-									if shindo.ScrollSpawn then toSpawn() end
+									if hub.ScrollSnipe.Spawn then toSpawn() end
 									return
 								end
 								task.wait(0.15)
 							end
 							retryAfter[v] = os.clock() + 3
-							if hub.Running and shindo.Scroll and shindo.ScrollSpawn and not inMission() then toSpawn() end
+							if hub.Running and hub.ScrollSnipe.On and hub.ScrollSnipe.Spawn and not inMission() then toSpawn() end
 						end)
 						hub.ScrollBusy = false
 						if not ok then error(err, 0) end
