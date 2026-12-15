@@ -3036,8 +3036,8 @@ do
 end
 
 ----- Farm › Scrolls -----
--- Sub ability scrolls: the moves of the game's own Sub Abilities menu (PlayerGui.Main.ingame.Menu.JutsuTab.<code>);
--- weapons, bloodline stages and the rest are left out. The game keeps each scroll's spawn in
+-- Sub ability scrolls: the moves of the game's own Sub Abilities menu (Main.ingame.Menu.JutsuTab.<code>, in PlayerGui
+-- or ReplicatedStorage); weapons, bloodline stages and the rest are left out. The game keeps each scroll's spawn in
 -- workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM and once PM), location, rarity and drop
 -- chance; the ones with no time drop from a boss. GLOBALTIME.globalesttime is the game's own clock (12-hour, no AM/PM;
 -- the menu's "EST" text shows the same value). A spawned scroll stays about 25 minutes; the ones already over in the
@@ -3066,13 +3066,15 @@ do
 		local base = code:gsub("^BOSSDROP", ""):gsub("unlock$", "")
 		return base ~= "" and base or code
 	end
-	-- the game's Sub Abilities menu (nil until the game has built it)
-	local function subMenu()
-		local gui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-		local main = gui and gui:FindFirstChild("Main")
+	-- the game's Sub Abilities menu: the player's copy, else the original in ReplicatedStorage.Main
+	local function jutsuTab(root)
+		local main = root and root:FindFirstChild("Main")
 		local ingame = main and main:FindFirstChild("ingame")
 		local menu = ingame and ingame:FindFirstChild("Menu")
 		return menu and menu:FindFirstChild("JutsuTab")
+	end
+	local function subMenu()
+		return jutsuTab(LocalPlayer:FindFirstChildOfClass("PlayerGui")) or jutsuTab(ReplicatedStorage)
 	end
 	-- the menu's button for a spawn entry (for the code, or the move it stands for)
 	local function subButton(code)
@@ -3132,7 +3134,7 @@ do
 		local now = clockMinutes()
 		local menuThere = subMenu() ~= nil
 		for _, c in ipairs(folder and folder:GetChildren() or {}) do
-			-- sub abilities only (everything while the game's menu is not built yet)
+			-- sub abilities only (everything if the game's menu is nowhere)
 			if not menuThere or subButton(c.Name) then
 				local loc, rar, pct = c:FindFirstChild("location"), c:FindFirstChild("rarity"), c:FindFirstChild("percentage")
 				local e = { code = c.Name, place = shortPlace(loc and loc.Value), rarity = rar and tonumber(rar.Value), chance = pct and tostring(pct.Value) or "" }
