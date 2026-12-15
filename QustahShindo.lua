@@ -608,6 +608,9 @@ local defaultFlags = {
 	["sc hideowned"] = true,
 	["sc notify"] = false,
 	["sc notifymin"] = 5,
+	["sc mytime"] = false,
+	["sc rarity"] = "All",
+	["sc maps"] = {},
 	-- Spin
 	["is autosave"] = true,
 	["is bl on"] = false,
@@ -3045,10 +3048,12 @@ end
 -- tab (Passed). Names come from REALNAME (of the code, or of it without its BOSSDROP / unlock part), and "have it"
 -- from statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without its BOSSDROP / unlock part).
 -- One wide card: Timed / Passed / Boss drops as tables (a dot per row: green out now, orange within 5 minutes, grey
--- later) and Settings (the game's clock, the owned count, the switches).
+-- later) and Settings: the game's clock, how many u own, the switches, "My time" (the times in the PC's own clock,
+-- worked out from how far each one is from the game's clock), the rarity / map filters (timed scrolls only) and the
+-- scroll snipe (its loop sits with the Shindo farm code below).
 do
 	local ScrollPage = Tabs.Farm:Page("Scrolls")
-	local scrolls = { HideOwned = true, Notify = false, NotifyBefore = 5, Life = 25, Told = {} }
+	local scrolls = { HideOwned = true, Notify = false, NotifyBefore = 5, Life = 25, Told = {}, MyTime = false, MinRarity = 0, Maps = {} }
 	-- minutes a scroll spawned at `at` (minutes into the round) stays: 25, cut short at the next full hour
 	local function lifeOf(at)
 		local toHour = 60 - at % 60
@@ -3187,6 +3192,28 @@ do
 		end)
 		return timed, drops, now, passed
 	end
+	-- "HH:MM" on the PC's own clock, `offset` minutes from now
+	local function localClock(offset)
+		local t = os.date("*t")
+		local m = math.floor(t.hour * 60 + t.min + t.sec / 60 + offset + 0.5) % 1440
+		return string.format("%02d:%02d", math.floor(m / 60), m % 60)
+	end
+	-- a timed entry's spawn and despawn times: the game's (EST) or, with My time, the PC's
+	local function timesOf(e)
+		local life = lifeOf(e.at)
+		if not scrolls.MyTime or not (e.left or e.wait or e.ago) then return e.time, clockOf(e.at + life) end
+		local from = e.left and -(life - e.left) or (e.ago and -e.ago or e.wait)
+		return localClock(from), localClock(from + life)
+	end
+	local rarityMin = { ["All"] = 0, ["1/6 or rarer"] = 6, ["1/8 or rarer"] = 8, ["1/10"] = 10 }
+	-- the maps of the spawn list (more are added as the game names them)
+	local mapNames = { "Blaze", "Dawn Hideout", "Dunes", "Dunes Village", "Ember", "Forest of Embers", "Great Narumaki Bridge", "Haze",
+		"Jejunes", "Nimbus", "Obelisk", "Shindai Valley", "Tempest", "Training Fields" }
+	local function passes(e)
+		if e.rarity and e.rarity < scrolls.MinRarity then return false end
+		if next(scrolls.Maps) and not scrolls.Maps[e.place] then return false end
+		return true
+	end
 	local function bossOf(e)
 		local boss = e.place:gsub("%s*[Bb]oss [Dd]rop$", ""):gsub("%s*BOSS$", ""):gsub("%s*Drop$", "")
 		return boss ~= "" and boss or "?"
@@ -3203,13 +3230,24 @@ do
 
 	local settings = listTabs.Settings
 	local clockRow = settings:Info({ Title = "Game time (EST)", Value = "-" })
-	local countRow = settings:Info({ Title = "Scrolls", Value = "-" })
+	local ownedBar = settings:Progress({ Title = "Owned", Value = 0, Max = 1, Format = function(value, max) return value .. " / " .. max end })
 	local refreshLists
 	settings:Toggle({ Title = "Hide unlocked", Desc = "Leaves out da scrolls u already have", Flag = "sc_hideowned", Default = true,
 		Callback = function(v) scrolls.HideOwned = v if refreshLists then refreshLists() end end })
 	settings:Toggle({ Title = "Notify before spawn", Desc = "For scrolls u don't have yet", Flag = "sc_notify", Default = false,
 		Callback = function(v) scrolls.Notify = v end,
 		Slider = { Flag = "sc_notifymin", Min = 1, Max = 30, Default = 5, Suffix = " min", Callback = function(v) scrolls.NotifyBefore = v end } })
+	settings:Toggle({ Title = "My time", Desc = "Spawn and despawn in ur own clock instead of EST", Flag = "sc_mytime", Default = false,
+		Callback = function(v) scrolls.MyTime = v if refreshLists then refreshLists() end end })
+	settings:Dropdown({ Title = "Rarity", Flag = "sc_rarity", Default = "All", Items = { "All", "1/6 or rarer", "1/8 or rarer", "1/10" },
+		Callback = function(v) scrolls.MinRarity = rarityMin[v] or 0 if refreshLists then refreshLists() end end })
+	local mapsDrop = settings:Dropdown({ Title = "Maps", Flag = "sc_maps", Multi = true, NoneText = "All maps", Items = mapNames,
+		Callback = function(list)
+			scrolls.Maps = {}
+			for _, name in ipairs(type(list) == "table" and list or {}) do scrolls.Maps[name] = true end
+			if refreshLists then refreshLists() end
+		end })
+	hub.ScrollSettings = settings                                   -- (the scroll snipe switches are added below)
 
 	function refreshLists()
 		local timed, drops, now, passed = readScrolls()
@@ -3221,20 +3259,31 @@ do
 				if e.owned then have = have + 1 end
 			end
 		end
-		countRow:Set(string.format("Owned %d · Unowned %d", have, all - have))
+		ownedBar:SetMax(math.max(all, 1))
+		ownedBar:Set(have)
+		-- a map the list above does not know yet joins the dropdown
+		local added = false
+		for _, list in ipairs({ timed, passed }) do
+			for _, e in ipairs(list) do
+				if e.place ~= "" and not table.find(mapNames, e.place) then mapNames[#mapNames + 1] = e.place added = true end
+			end
+		end
+		if added then table.sort(mapNames) mapsDrop:Refresh(mapNames) end
 		local function rows(list, row)
 			local out = {}
 			for _, e in ipairs(list) do
-				if not (scrolls.HideOwned and e.owned) then out[#out + 1] = row(e) end
+				if not (scrolls.HideOwned and e.owned) and (list == drops or passes(e)) then out[#out + 1] = row(e) end
 			end
 			return out
 		end
 		timedList:SetItems(rows(timed, function(e)
 			local dot = e.left and "success" or ((e.wait or 99) <= 5 and "warning" or "muted")
-			return { nameOf(e.code), e.place, e.time, clockOf(e.at + lifeOf(e.at)), e.rarity and ("1/" .. e.rarity) or "?", Dot = dot, Code = e.code }
+			local spawn, despawn = timesOf(e)
+			return { nameOf(e.code), e.place, spawn, despawn, e.rarity and ("1/" .. e.rarity) or "?", Dot = dot, Code = e.code }
 		end))
 		passedList:SetItems(rows(passed, function(e)
-			return { nameOf(e.code), e.place, e.time, clockOf(e.at + lifeOf(e.at)), e.rarity and ("1/" .. e.rarity) or "?", Dot = "muted", Code = e.code }
+			local spawn, despawn = timesOf(e)
+			return { nameOf(e.code), e.place, spawn, despawn, e.rarity and ("1/" .. e.rarity) or "?", Dot = "muted", Code = e.code }
 		end))
 		dropList:SetItems(rows(drops, function(e) return { nameOf(e.code), bossOf(e), e.chance, Code = e.code } end))
 	end
@@ -3754,8 +3803,8 @@ do
 		end)
 	end)
 
-	local Scroll = pages.FarmOptions or Aura                      -- (Farm › Quests › Farm options)
-	Scroll:Toggle({ Title = "Scroll snipe", Desc = "Grabs scrolls da moment they spawn", Flag = "sh_scroll", Default = false, Callback = function(v) shindo.Scroll = v end })
+	local Scroll = hub.ScrollSettings                              -- (Farm › Scrolls › Settings)
+	Scroll:Toggle({ Title = "Scroll snipe", Desc = "Grabs scrolls on ur map da moment they spawn", Flag = "sh_scroll", Default = false, Callback = function(v) shindo.Scroll = v end })
 	Scroll:Toggle({ Title = "Teleport to spawn after", Desc = "Back to spawn after a grab", Flag = "sh_scrollspawn", Default = true, Callback = function(v) shindo.ScrollSpawn = v end })
 	Aura:Toggle({ Title = "Anti-AFK", Desc = "No 20 min idle kick", Flag = "p_antiafk", Default = true, Callback = function(v)
 		if hub.SetAntiAfk then hub.SetAntiAfk(v) end
