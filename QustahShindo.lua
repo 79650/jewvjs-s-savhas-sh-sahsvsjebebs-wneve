@@ -770,6 +770,11 @@ local Tabs = {
 	Loadout = Window:Tab({ Title = "Loadout" }),
 	Server = Window:Tab({ Title = "Server", Compact = true }),
 }
+-- In the main menu only Spin, Loadout (Changer and Movesets) and Server are of use: the other tabs stay built (their
+-- settings load as usual) but out of the dock
+if placeType == "menu" then
+	for _, name in ipairs({ "Farm", "Combat", "Visuals", "Player" }) do Tabs[name]:SetHidden(true) end
+end
 -- Combat tab: two pages, Aim (silent aim, checks, FOV) and Defense (block, immortal, auto reset, skill speed). Cards
 -- built in one part of the file and filled from another are kept here too (one local: the file is near Lua's limit).
 local pages = {
@@ -4250,6 +4255,7 @@ refreshCurrent()
 
 ----- Loadout › RC Shop: the same picker for the shop slots -----
 local Shop = Tabs.Loadout:Page("RC Shop", { Compact = true })
+if placeType == "menu" then Shop:SetHidden(true) end           -- (menu: Loadout shows Changer and Movesets only)
 local shopKinds = { Clothing = { key = "cloth", slots = 4 }, Limited = { key = "limited", slots = 3 } }
 local shopKind, shopSlot = "Clothing", { Clothing = 1, Limited = 1 }
 local refreshShopNow
