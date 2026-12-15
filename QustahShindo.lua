@@ -3036,12 +3036,13 @@ do
 end
 
 ----- Farm › Scrolls -----
--- The game keeps every scroll's spawn in workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM
--- and once PM), location, rarity and drop chance; the ones with no time drop from a boss (sub abilities such as
--- firebendingunlock among them). GLOBALTIME.globalesttime is the game's own clock (12-hour, no AM/PM;
+-- Sub ability scrolls: the moves of the game's own Sub Abilities menu (PlayerGui.Main.ingame.Menu.JutsuTab.<code>);
+-- weapons, bloodline stages and the rest are left out. The game keeps each scroll's spawn in
+-- workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM and once PM), location, rarity and drop
+-- chance; the ones with no time drop from a boss. GLOBALTIME.globalesttime is the game's own clock (12-hour, no AM/PM;
 -- the menu's "EST" text shows the same value). A spawned scroll stays about 25 minutes; the ones already over in the
 -- current 12-hour round are left out. Names come from REALNAME (of the code, or of it without its BOSSDROP / unlock
--- part), pictures from the game's own menu (Main.ingame.Menu.JutsuTab / WeaponsTab.<code>), and "have it" from
+-- part), pictures from that menu, and "have it" from
 -- statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without its BOSSDROP / unlock part).
 do
 	local ScrollPage = Tabs.Farm:Page("Scrolls")
@@ -3065,6 +3066,20 @@ do
 		local base = code:gsub("^BOSSDROP", ""):gsub("unlock$", "")
 		return base ~= "" and base or code
 	end
+	-- the game's Sub Abilities menu (nil until the game has built it)
+	local function subMenu()
+		local gui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		local main = gui and gui:FindFirstChild("Main")
+		local ingame = main and main:FindFirstChild("ingame")
+		local menu = ingame and ingame:FindFirstChild("Menu")
+		return menu and menu:FindFirstChild("JutsuTab")
+	end
+	-- the menu's button for a spawn entry (for the code, or the move it stands for)
+	local function subButton(code)
+		local tab = subMenu()
+		local button = tab and (tab:FindFirstChild(code) or tab:FindFirstChild(baseCode(code)))
+		return button and button:IsA("GuiObject") and button or nil
+	end
 	local function owned(code)
 		local st = statz()
 		local u = st and st:FindFirstChild("unlocked")
@@ -3076,18 +3091,9 @@ do
 	local images = {}
 	local function imageOf(code)
 		if images[code] then return images[code] end
-		local gui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-		local menu = gui and gui:FindFirstChild("Main")
-		menu = menu and menu:FindFirstChild("ingame")
-		menu = menu and menu:FindFirstChild("Menu")
-		for _, tab in ipairs({ "JutsuTab", "WeaponsTab" }) do
-			local folder = menu and menu:FindFirstChild(tab)
-			local button = folder and (folder:FindFirstChild(code) or folder:FindFirstChild(baseCode(code)))
-			if button and button:IsA("GuiObject") then
-				local ok, image = pcall(function() return button.Image end)
-				if ok and type(image) == "string" and image ~= "" then images[code] = image return image end
-			end
-		end
+		local button = subButton(code)
+		local ok, image = pcall(function() return button and button.Image end)
+		if ok and type(image) == "string" and image ~= "" then images[code] = image return image end
 		return nil                                                   -- (the menu not built yet: looked for again later)
 	end
 	-- the entry with the display name: a direct child of alljutsu, else one nested deeper (weapons and kenjutsu
@@ -3124,22 +3130,26 @@ do
 		local g = timeFolder()
 		local folder = g and g:FindFirstChild("clienttell")
 		local now = clockMinutes()
+		local menuThere = subMenu() ~= nil
 		for _, c in ipairs(folder and folder:GetChildren() or {}) do
-			local loc, rar, pct = c:FindFirstChild("location"), c:FindFirstChild("rarity"), c:FindFirstChild("percentage")
-			local e = { code = c.Name, place = shortPlace(loc and loc.Value), rarity = rar and tonumber(rar.Value), chance = pct and tostring(pct.Value) or "" }
-			e.owned = owned(c.Name)
-			local h, m = tostring(c.Value):match("^(%d+):(%d+)$")
-			if h then
-				e.time, e.at = c.Value, (tonumber(h) % 12) * 60 + tonumber(m)
-				if now then
-					local since = (now - e.at) % 720
-					if since < scrolls.Life then e.left = scrolls.Life - since else e.wait = (e.at - now) % 720 end
-					-- already over in this round; one early in the next round still counts when it is within the hour
-					if not e.left and e.at < now and e.wait > 60 then e.over = true end
+			-- sub abilities only (everything while the game's menu is not built yet)
+			if not menuThere or subButton(c.Name) then
+				local loc, rar, pct = c:FindFirstChild("location"), c:FindFirstChild("rarity"), c:FindFirstChild("percentage")
+				local e = { code = c.Name, place = shortPlace(loc and loc.Value), rarity = rar and tonumber(rar.Value), chance = pct and tostring(pct.Value) or "" }
+				e.owned = owned(c.Name)
+				local h, m = tostring(c.Value):match("^(%d+):(%d+)$")
+				if h then
+					e.time, e.at = c.Value, (tonumber(h) % 12) * 60 + tonumber(m)
+					if now then
+						local since = (now - e.at) % 720
+						if since < scrolls.Life then e.left = scrolls.Life - since else e.wait = (e.at - now) % 720 end
+						-- already over in this round; one early in the next round still counts when it is within the hour
+						if not e.left and e.at < now and e.wait > 60 then e.over = true end
+					end
+					if not e.over then timed[#timed + 1] = e end
+				else
+					drops[#drops + 1] = e
 				end
-				if not e.over then timed[#timed + 1] = e end
-			else
-				drops[#drops + 1] = e
 			end
 		end
 		-- out now first (least time left first), then by how soon
