@@ -588,7 +588,6 @@ local defaultFlags = {
 	["ui theme"] = "OLED",
 	["ui transparency"] = 5,
 	-- Farm
-	["dl boss"] = false,
 	["dl chi"] = false,
 	["dl m1"] = false,
 	["dl rush"] = false,
@@ -2218,7 +2217,7 @@ do
 		Stats = {}, AutoRank = false, RankAfterMax = false, RankRC = false, RankStop = false, RankStopAt = 500,
 		-- Mentor and Daily use separate keys so turning one off does not stop the other
 		PunchD = false, TreeD = false,
-		MentorAuto = false, MentorTask = nil, Rush = false, Chi = false, DailyBoss = false,
+		MentorAuto = false, MentorTask = nil, Rush = false, Chi = false,
 		Session = { Missions = 0, Bosses = 0, Ranks = 0, Seconds = 0 },     -- this run's totals (Auto Farm card)
 	}
 	local missionTasks = {
@@ -2435,24 +2434,7 @@ do
 	end
 
 	local function farmAlive()
-		return hub.Running and (farm.Scroll or farm.Boss or farm.DailyBoss)
-	end
-	local function dailyBossGivers()
-		local s = statz()
-		local m = s and s:FindFirstChild("mission")
-		local bdm = workspace:FindFirstChild("bossdropmission")
-		local givers = bdm and bdm:FindFirstChild("missions")
-		local list, seen = {}, {}
-		if not (m and givers) then return list end
-		for _, q in ipairs(m:GetChildren()) do
-			local goal = q:FindFirstChild("objective")
-			local claimed = q:FindFirstChild("claim")
-			if q:IsA("ValueBase") and q.Value == "fightboss" and goal and not (claimed and claimed.Value) then
-				local g = givers:FindFirstChild(goal.Value)
-				if g and not seen[g] then list[#list + 1], seen[g] = g, true end
-			end
-		end
-		return list
+		return hub.Running and (farm.Scroll or farm.Boss)
 	end
 	loop("Auto farm", 0.2, function()
 		if not farmAlive() then if SafePart or platformFixed then leaveSafe() end return end   -- farm turned off: remove the safe floor
@@ -2485,14 +2467,13 @@ do
 			if farm.Boss and acceptFrom(bossGivers(), (farm.BossSpecific and #farm.BossSel > 0 and farm.BossSel) or "Random", function() return hub.Running and farm.Boss end) then
 				return
 			end
-			if hub.Running and farm.DailyBoss and acceptFrom(dailyBossGivers(), "Random", function() return hub.Running and farm.DailyBoss end) then return end
 			if hub.Running and farm.Scroll and not inMission() then
 				leaveSafe()
 				acceptScrollQuest(function() return hub.Running and farm.Scroll end)
 				return
 			end
 			-- only boss farm is on and no boss is ready: wait above the last boss until the next one
-			if (farm.Boss or farm.DailyBoss) and lastGiver and lastGiver.Parent then goSafe(lastGiver) end
+			if farm.Boss and lastGiver and lastGiver.Parent then goSafe(lastGiver) end
 		end)
 		hub.FarmBusy = false
 		if not farmAlive() then leaveSafe() end
@@ -2535,7 +2516,7 @@ do
 		session:Set("Farm time", string.format("%d:%02d", math.floor(t / 3600), math.floor(t % 3600 / 60)))
 	end)
 	liveStatus(autoFarmCard, "Auto Farm", function()
-		if not (farm.Scroll or farm.Boss or farm.DailyBoss) then return nil end
+		if not (farm.Scroll or farm.Boss) then return nil end
 		if placeType ~= "map" then return "Not on a map", "warning" end
 		if hub.MentorBusy() then return "Paused · mentor", "warning" end
 		if inMission() then
@@ -2966,13 +2947,9 @@ do
 	autoDailyCard:Toggle({ Title = "Rush", Desc = "Rushes for da rush daily", Flag = "dl_rush", Default = false, Callback = function(v) farm.Rush = v end })
 	autoDailyCard:Toggle({ Title = "Chi charge", Desc = "Charges chi for da daily", Flag = "dl_chi", Default = false, Callback = function(v) farm.Chi = v end })
 	autoDailyCard:Toggle({ Title = "Tree jumps", Desc = "Jumps for da tree daily", Flag = "dl_tree", Default = false, Callback = function(v) farm.TreeD = v end })
-	autoDailyCard:Toggle({ Title = "Daily boss quests", Desc = "Fights da daily bosses", Flag = "dl_boss", Default = false, Callback = function(v)
-		if v ~= farm.DailyBoss then if v then platformOn() else platformOff() end end   -- platform, as in boss farm
-		farm.DailyBoss = v
-	end })
-	-- daily quest type -> Auto daily toggle
-	local dailyFlags = { punch = "dl_m1", rush = "dl_rush", chakra = "dl_chi", treejump = "dl_tree", fightboss = "dl_boss" }
-	local dailyState = { dl_m1 = "PunchD", dl_rush = "Rush", dl_chi = "Chi", dl_tree = "TreeD", dl_boss = "DailyBoss" }   -- flag -> farm field
+	-- daily quest type -> Auto daily toggle (the boss daily has no toggle: it is only tracked)
+	local dailyFlags = { punch = "dl_m1", rush = "dl_rush", chakra = "dl_chi", treejump = "dl_tree", fightboss = "fightboss" }
+	local dailyState = { dl_m1 = "PunchD", dl_rush = "Rush", dl_chi = "Chi", dl_tree = "TreeD" }   -- flag -> farm field
 	-- Daily Tracker: a bar per daily the game gave you (green once it is done)
 	local trackerCard = DailyPage:Card({ Title = "Daily Tracker", Icon = "list-checks", Side = "Right" })
 	local trackerHead = trackerCard:HeaderText({ Text = "" })
@@ -3032,7 +3009,7 @@ do
 		trackerHead:Set(dailyTotal > 0 and string.format("%d / %d done", dailyDone, dailyTotal) or "")
 		trackerHead:SetColor(dailyTotal > 0 and dailyDone >= dailyTotal and "success" or "muted")
 		for flag, group in pairs(groups) do
-			if farm[dailyState[flag]] == true and group.total == group.done then Window:SetFlag(flag, false) end
+			if dailyState[flag] and farm[dailyState[flag]] == true and group.total == group.done then Window:SetFlag(flag, false) end
 		end
 	end)
 
