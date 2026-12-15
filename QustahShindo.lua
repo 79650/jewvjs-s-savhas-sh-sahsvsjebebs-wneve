@@ -3126,8 +3126,16 @@ do
 		local base = baseCode(code)
 		return realName(entryOf(aj, code) or (base ~= code and entryOf(aj, base)) or nil) or code
 	end
+	-- under 5 minutes in minutes and seconds ("4 min 30 sec", "45 sec"), else in minutes
 	local function minutesText(m)
-		m = math.max(0, math.floor(m + 0.5))
+		m = math.max(0, m)
+		if m < 5 then
+			local total = math.ceil(m * 60)
+			local mins, secs = math.floor(total / 60), total % 60
+			if mins == 0 then return secs .. " sec" end
+			return secs == 0 and (mins .. " min") or (mins .. " min " .. secs .. " sec")
+		end
+		m = math.floor(m + 0.5)
 		if m < 60 then return m .. " min" end
 		return string.format("%d h %02d min", math.floor(m / 60), m % 60)
 	end
@@ -3242,8 +3250,11 @@ do
 			end
 			return items, table.concat(keys, ",")
 		end
+		-- (refreshed every second while a shown time is under 5 minutes, so the seconds count down)
+		scrolls.Fast = false
 		for _, e in ipairs(timed) do
 			if not e.owned and not nextUp then nextUp = e end
+			if not (scrolls.HideOwned and e.owned) and ((e.left or e.wait or 99) < 5) then scrolls.Fast = true end
 		end
 		nextRow:Set(nextUp and (nameOf(nextUp.code) .. " · " .. (nextUp.left and "out now" or ("in " .. minutesText(nextUp.wait or 0)))) or "-")
 		local items, key = build(timed, timedDesc)
@@ -3267,7 +3278,7 @@ do
 			for i, item in ipairs(pItems) do passedList:SetDesc(i, item.Desc) end
 		end
 	end
-	loop("Scroll list", 5, whenVisible(listCard.frame, refreshLists))
+	loop("Scroll list", function() return scrolls.Fast and 1 or 5 end, whenVisible(listCard.frame, refreshLists))
 
 	-- a heads-up for each scroll u don't have, NotifyBefore minutes ahead (once per spawn)
 	loop("Scroll notify", 10, function()
