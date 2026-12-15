@@ -3209,6 +3209,7 @@ do
 	local optCard = ScrollPage:Card({ Title = "Options", Icon = "settings-2", Side = "Right" })
 	local clockRow = optCard:Info({ Title = "Game time (EST)", Value = "-" })
 	local nextRow = optCard:Info({ Title = "Next for u", Value = "-" })
+	local countRow = optCard:Info({ Title = "Scrolls", Value = "-" })
 	local refreshLists
 	optCard:Toggle({ Title = "Hide unlocked", Desc = "Leaves out da scrolls u already have", Flag = "sc_hideowned", Default = true,
 		Callback = function(v) scrolls.HideOwned = v if refreshLists then refreshLists() end end })
@@ -3251,6 +3252,7 @@ do
 			dropList:SetItems(dItems)
 		end
 		local pItems, pKey = build(passed, passedDesc)
+		countRow:Set(string.format("Timed %d · Drops %d · Passed %d", #items, #dItems, #pItems))
 		if pKey ~= lastPassed then
 			lastPassed = pKey
 			passedList:SetItems(pItems)
