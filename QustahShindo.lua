@@ -3036,11 +3036,12 @@ do
 end
 
 ----- Farm › Scrolls -----
--- The game keeps every scroll in workspace.GLOBALTIME.clienttell.<code>: its spawn time (Value "hh:mm", once AM and once
--- PM), location, rarity and drop chance; the ones with no time drop from a boss. GLOBALTIME.globalesttime is the
--- game's own clock (12-hour, no AM/PM). A spawned scroll stays about 25 minutes. Names come from
--- alljutsu.<code>.REALNAME, pictures from the game's own menu (Main.ingame.Menu.JutsuTab / WeaponsTab.<code>), and
--- "have it" from statz.unlocked.<code>.
+-- Sub ability scrolls (the entries of ReplicatedStorage.alljutsu.taijutsu). The game keeps each one's spawn in
+-- workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM and once PM), location, rarity and drop
+-- chance; the ones with no time drop from a boss. GLOBALTIME.globalesttime is the game's own clock (12-hour, no AM/PM;
+-- the menu's "EST" text shows the same value). A spawned scroll stays about 25 minutes; the ones already over in the
+-- current 12-hour round are left out. Names come from REALNAME, pictures from the game's own menu
+-- (Main.ingame.Menu.JutsuTab.<code>), and "have it" from statz.unlocked.<code> or <code>scroll (the scroll picked up).
 do
 	local ScrollPage = Tabs.Farm:Page("Scrolls")
 	local scrolls = { HideOwned = true, Notify = false, NotifyBefore = 5, Life = 25, Told = {} }
@@ -3061,7 +3062,13 @@ do
 	local function owned(code)
 		local st = statz()
 		local u = st and st:FindFirstChild("unlocked")
-		return u ~= nil and u:FindFirstChild(code) ~= nil
+		return u ~= nil and (u:FindFirstChild(code) ~= nil or u:FindFirstChild(code .. "scroll") ~= nil)
+	end
+	-- a sub ability, or anything while the taijutsu folder is not there yet
+	local function isSubAbility(code)
+		local aj = ReplicatedStorage:FindFirstChild("alljutsu")
+		local tj = aj and aj:FindFirstChild("taijutsu")
+		return tj == nil or tj:FindFirstChild(code) ~= nil
 	end
 	local images = {}
 	local function imageOf(code)
@@ -3070,12 +3077,11 @@ do
 		local menu = gui and gui:FindFirstChild("Main")
 		menu = menu and menu:FindFirstChild("ingame")
 		menu = menu and menu:FindFirstChild("Menu")
-		for _, tab in ipairs({ "JutsuTab", "WeaponsTab" }) do
-			local button = menu and menu:FindFirstChild(tab) and menu[tab]:FindFirstChild(code)
-			if button and button:IsA("GuiObject") then
-				local ok, image = pcall(function() return button.Image end)
-				if ok and type(image) == "string" and image ~= "" then images[code] = image return image end
-			end
+		local tab = menu and menu:FindFirstChild("JutsuTab")
+		local button = tab and tab:FindFirstChild(code)
+		if button and button:IsA("GuiObject") then
+			local ok, image = pcall(function() return button.Image end)
+			if ok and type(image) == "string" and image ~= "" then images[code] = image return image end
 		end
 		return nil                                                   -- (the menu not built yet: looked for again later)
 	end
@@ -3111,19 +3117,23 @@ do
 		local folder = g and g:FindFirstChild("clienttell")
 		local now = clockMinutes()
 		for _, c in ipairs(folder and folder:GetChildren() or {}) do
-			local loc, rar, pct = c:FindFirstChild("location"), c:FindFirstChild("rarity"), c:FindFirstChild("percentage")
-			local e = { code = c.Name, place = shortPlace(loc and loc.Value), rarity = rar and tonumber(rar.Value), chance = pct and tostring(pct.Value) or "" }
-			e.owned = owned(c.Name)
-			local h, m = tostring(c.Value):match("^(%d+):(%d+)$")
-			if h then
-				e.time, e.at = c.Value, (tonumber(h) % 12) * 60 + tonumber(m)
-				if now then
-					local since = (now - e.at) % 720
-					if since < scrolls.Life then e.left = scrolls.Life - since else e.wait = (e.at - now) % 720 end
+			if isSubAbility(c.Name) then
+				local loc, rar, pct = c:FindFirstChild("location"), c:FindFirstChild("rarity"), c:FindFirstChild("percentage")
+				local e = { code = c.Name, place = shortPlace(loc and loc.Value), rarity = rar and tonumber(rar.Value), chance = pct and tostring(pct.Value) or "" }
+				e.owned = owned(c.Name)
+				local h, m = tostring(c.Value):match("^(%d+):(%d+)$")
+				if h then
+					e.time, e.at = c.Value, (tonumber(h) % 12) * 60 + tonumber(m)
+					if now then
+						local since = (now - e.at) % 720
+						if since < scrolls.Life then e.left = scrolls.Life - since else e.wait = (e.at - now) % 720 end
+						-- already over in this round; one early in the next round still counts when it is within the hour
+						if not e.left and e.at < now and e.wait > 60 then e.over = true end
+					end
+					if not e.over then timed[#timed + 1] = e end
+				else
+					drops[#drops + 1] = e
 				end
-				timed[#timed + 1] = e
-			else
-				drops[#drops + 1] = e
 			end
 		end
 		-- out now first (least time left first), then by how soon
@@ -3159,7 +3169,7 @@ do
 	local listCard = ScrollPage:Card({ Title = "Spawns", Icon = "scroll-text", Side = "Left" })
 	local listTabs = listCard:Tabs({ "Timed", "Boss drops" })
 	local timedList = listTabs.Timed:ItemList({ Items = {}, Rows = 9, Button = false, Icon = "scroll-text",
-		Placeholder = "Search scrolls, maps…", Empty = "No scrolls (the game's list isn't here yet)", Callback = function() end })
+		Placeholder = "Search scrolls, maps…", Empty = "No more scrolls this round", Callback = function() end })
 	local dropList = listTabs["Boss drops"]:ItemList({ Items = {}, Rows = 9, Button = false, Icon = "skull",
 		Placeholder = "Search drops, bosses…", Empty = "No boss drops", Callback = function() end })
 
