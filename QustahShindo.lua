@@ -2063,7 +2063,7 @@ Puppet:Stepper({ Title = "Count", Flag = "mv_puppetcount", Min = 2, Max = 10, De
 
 -- Camera: on Visuals › Graphics (that page is made further down)
 function pages.buildCamera(page)
-    local Cam = page:Card({ Title = "Camera", Icon = "camera", Side = "Right" })
+    local Cam = page:Card({ Title = "Camera", Icon = "switch-camera", Side = "Right" })
     Cam:Slider({ Title = "FOV", Flag = "mv_fov", Min = 30, Max = 120, Default = 70, Callback = function(v)
         if Move.setFov then Move.setFov(v) else moveCfg.Fov = v end
     end })
@@ -5146,7 +5146,7 @@ do
 	hub.Cleanup[#hub.Cleanup + 1] = function() for name in pairs(fixes) do stopFix(name) end end
 
 	local GraphicsPage = Tabs.Visuals:Page("Graphics")
-	local gfxCard = GraphicsPage:Card({ Title = "Graphics", Icon = "monitor" })
+	local gfxCard = GraphicsPage:Card({ Title = "Graphics", Icon = "sun-moon" })
 	for _, item in ipairs({
 		{ "disablePostEffects", "Disable post effects", "Blur, bloom nd sun rays" },
 		{ "disableShadows", "Disable shadows", "Lighting nd part shadows" },
@@ -5159,7 +5159,7 @@ do
 		gfxCard:Toggle({ Title = item[2], Desc = item[3], Flag = "gx_" .. item[1]:lower(), Default = false,
 			Callback = function(on) gfx.on[item[1]] = on or nil gfxRefresh() end })
 	end
-	local fixCard = GraphicsPage:Card({ Title = "FPS drop fixes", Icon = "gauge", Side = "Right" })
+	local fixCard = GraphicsPage:Card({ Title = "FPS drop fixes", Icon = "fan", Side = "Right" })
 	for _, item in ipairs({
 		{ "susanooFix", "Susanoo FPS fix", "Full susanoo npcs (boss farm skips em too)" },
 		{ "satoriFix", "Satori FPS fix", "Removes satori clones" },
