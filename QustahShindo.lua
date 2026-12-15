@@ -3173,8 +3173,8 @@ do
 			if x ~= y then return x > y end
 			return a.code < b.code
 		end)
-		table.sort(passed, function(a, b)                            -- the latest first
-			if a.ago ~= b.ago then return a.ago < b.ago end
+		table.sort(passed, function(a, b)                            -- back soonest first
+			if a.wait ~= b.wait then return a.wait < b.wait end
 			return a.code < b.code
 		end)
 		return timed, drops, now, passed
@@ -3189,7 +3189,7 @@ do
 	end
 	local function passedDesc(e)
 		local parts = { e.place ~= "" and e.place or "?", e.time .. " AM/PM", e.rarity and ("1/" .. e.rarity) or nil,
-			minutesText(e.ago) .. " ago", "next in " .. minutesText(e.wait or 0) }
+			"next in " .. minutesText(e.wait or 0), minutesText(e.ago) .. " ago" }
 		if e.owned then parts[#parts + 1] = "have it" end
 		local out = {}
 		for _, p in ipairs(parts) do if p and p ~= "" then out[#out + 1] = p end end
@@ -3202,8 +3202,8 @@ do
 		return table.concat(out, " · ")
 	end
 
-	-- Left: the lists
-	local listCard = ScrollPage:Card({ Title = "Spawns", Icon = "scroll-text", Side = "Left" })
+	-- The lists: one wide card
+	local listCard = ScrollPage:Card({ Title = "Spawns", Icon = "scroll-text", Wide = true })
 	local listTabs = listCard:Tabs({ "Timed", "Passed", "Boss drops" })
 	local timedList = listTabs.Timed:ItemList({ Items = {}, Rows = 9, Button = false, Icon = "scroll-text",
 		Placeholder = "Search scrolls, maps…", Empty = "No more scrolls this round", Callback = function() end })
@@ -3212,8 +3212,8 @@ do
 	local passedList = listTabs.Passed:ItemList({ Items = {}, Rows = 9, Button = false, Icon = "history",
 		Placeholder = "Search passed, maps…", Empty = "Nothing passed yet this round", Callback = function() end })
 
-	-- Right: options and the game's clock
-	local optCard = ScrollPage:Card({ Title = "Options", Icon = "settings-2", Side = "Right" })
+	-- Under it: options and the game's clock
+	local optCard = ScrollPage:Card({ Title = "Options", Icon = "settings-2", Side = "Left" })
 	local clockRow = optCard:Info({ Title = "Game time (EST)", Value = "-" })
 	local nextRow = optCard:Info({ Title = "Next for u", Value = "-" })
 	local countRow = optCard:Info({ Title = "Scrolls", Value = "-" })
