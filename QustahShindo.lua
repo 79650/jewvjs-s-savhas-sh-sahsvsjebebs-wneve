@@ -3949,7 +3949,9 @@ do
 	for _, part in ipairs(parts) do
 		colors[part.key] = currentColor(part.key)
 		pickers[part.key] = card:ColorPicker({ Title = part.title, Default = colors[part.key] or Color3.new(1, 1, 1),
+			RainbowButton = false,                                   -- (the Rainbow card on the right does that)
 			Action = { Title = "Apply", Callback = function()
+				if not pickers[part.key].ActionVisible then return end   -- (the panel's Apply with nothing changed: just closes)
 				local color = colors[part.key]
 				if rainbow[groupOf(part.key)] then
 					notify("Character colors", "Turn the rainbow off first", "triangle-alert", "warning")
