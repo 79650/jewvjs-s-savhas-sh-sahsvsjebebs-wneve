@@ -3400,7 +3400,7 @@ if Tabs.Spin then                                                 -- main menu o
 			if on and env.RELL_RUNNING and env.RELLQueue then env.RELLQueue() end
 		end })
 
-	local SpinsCard = RellPage:Card({ Title = "Spins", Icon = "gauge", Side = "Right" })
+	local SpinsCard = RellPage:Card({ Title = "Spins", Icon = "gift", Side = "Right" })
 	local spinsInfo = SpinsCard:Info({ Title = "Spins left", Value = "-" })
 	local slotInfo = SpinsCard:Info({ Title = "Bloodlines", Value = "-" })
 	local elemInfo = SpinsCard:Info({ Title = "Elements", Value = "-" })
