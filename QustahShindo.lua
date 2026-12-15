@@ -685,7 +685,6 @@ local defaultFlags = {
 	["p clicktp"] = false,
 	["p noclip"] = false,
 	["p zoom"] = false,
-	["sh aura"] = false,
 	["sh immortal"] = false,
 	["sh nocombat"] = false,
 	["sh rank"] = "Real",
@@ -1497,7 +1496,7 @@ end
 do
 local Combat = pages.Aim
 -- one Silent Aim card with two tabs: Main (on / off, hit chance, part, priority, spread, hooks) and Checks (who and how far)
-local AimCard = Combat:Card({ Title = "Silent Aim", Icon = "pistol", Desc = "Bends ur shots without movin da camera" })
+local AimCard = Combat:Card({ Title = "Silent aim", Icon = "pistol", Desc = "Bends ur shots without movin da camera" })
 local aimTabs = AimCard:Tabs({ "Main", "Checks" })
 local Aim = aimTabs.Main
 if not CanHook then
@@ -1517,8 +1516,8 @@ local saToggle = Aim:Toggle({ Title = "Enabled", PillTitle = "Silent aim", Flag 
         refreshAimStatus()
     end })
 if not CanHook then saToggle:Lock("Executor doesn't support hooks") end
+Aim:Segment({ Title = "Aim at", Flag = "sa_part", Items = { "Head", "Torso", "Random", "Closest" }, Default = "Head", Callback = set("SA_Part") })
 Aim:Slider({ Title = "Hit chance", Flag = "sa_hitchance", Min = 0, Max = 100, Default = 100, Suffix = "%", Callback = set("SA_HitChance") })
-Aim:Segment({ Title = "Target part", Flag = "sa_part", Items = { "Head", "Torso", "Random", "Closest" }, Default = "Head", Wide = true, Callback = set("SA_Part") })
 Aim:Dropdown({ Title = "Priority", Flag = "sa_priority", Default = "Mouse", Items = {
     { Title = "Mouse", Desc = "Closest to ur cursor" },
     { Title = "Distance", Desc = "Closest to u" },
@@ -1528,10 +1527,10 @@ Aim:Toggle({ Title = "Inf range", Desc = "Hits da target at any range", Flag = "
     DependsOn = { Flag = "sa_enabled", Mode = "Hide", Reason = "" }, Callback = set("SA_InfRange") })
 Aim:Slider({ Title = "Aim spread", Desc = "Spreads hits over da part", Flag = "sa_spread", Min = 0, Max = 100, Default = 0, Step = 5, Suffix = "%",
     Callback = set("SA_Spread") })
-local mouseHookToggle = Aim:Toggle({ Title = "Mouse Hit Hook", Desc = "For skills that read Mouse.Hit", Flag = "sa_mousehook", Default = false,
+local mouseHookToggle = Aim:Toggle({ Title = "Mouse hit hook", Desc = "For skills that read Mouse.Hit", Flag = "sa_mousehook", Default = false,
     Callback = function(on) settings.SA_MouseHook = on if on and settings.SA_Enabled then installMouseHook() end end })
 if not CanHook then mouseHookToggle:Lock("Executor doesn't support hooks") end
-local tpMarkToggle = Aim:Toggle({ Title = "TP Mark", Desc = "Left click throws da TP mark at ur target", Flag = "sa_tpmark", Default = false,
+local tpMarkToggle = Aim:Toggle({ Title = "TP mark", Desc = "Left click throws da TP mark at ur target", Flag = "sa_tpmark", Default = false,
     Callback = set("SA_TPMark") })
 if type(fireclickdetector) ~= "function" then tpMarkToggle:Lock("Executor doesn't support fireclickdetector") end
 
@@ -2059,7 +2058,7 @@ Basic:Slider({ Title = "Click TP distance", Flag = "p_clicktpdist", Min = 10, Ma
     DependsOn = { Flag = "p_clicktp", Mode = "Hide", Reason = "" }, Callback = set("ClickTPDistance") })
 
 -- Puppet Jump and Wider dash: their on / off switch sits in the card header
-local Puppet = moveTab:Card({ Title = "Puppet Jump", Icon = "rabbit", Side = "Right" })
+local Puppet = moveTab:Card({ Title = "Puppet jump", Icon = "rabbit", Side = "Right" })
 Puppet:HeaderSwitch({ Flag = "mv_puppet", Default = false, Callback = moveToggle("puppet") })
 Puppet:Slider({ Title = "Speed", Flag = "mv_puppetspeed", Min = 50, Max = 400, Default = 200, DependsOn = { Flag = "mv_puppet", Reason = "" },
     Callback = function(v) moveCfg.PuppetSpeed = v end })
@@ -2084,11 +2083,11 @@ Dash:Slider({ Title = "Speed", Flag = "mv_dashspeed", Min = 50, Max = 300, Defau
 local Spec = playerPage:Card({ Title = "Spectate", Icon = "video", Side = "Right" })
 local specList = Spec:PlayerList({ Title = "Player", Multi = false, Height = 120 })
 local specRow = Spec:Row({ Widths = { 2, 1 } })
-specRow:Button({ Title = "Spectate", Icon = "eye", Style = "Primary", Callback = function()
+specRow:Button({ Title = "Spectate", Style = "Primary", Callback = function()
     local chosen = specList:GetPlayers()
     if chosen and chosen[1] then spectate(chosen[1]) end
 end })
-specRow:Button({ Title = "Stop", Icon = "square", Style = "Ghost", Callback = function() spectate(nil) end })
+specRow:Button({ Title = "Stop", Style = "Ghost", Callback = function() spectate(nil) end })
 hub.PlayerLateCards = { Spec }                                      -- moved below the Shindo cards
 end
 
@@ -2486,15 +2485,15 @@ do
 	end)
 
 	-- Like DogeHub's "Quests" page: Auto Farm · Configurations · Boss Farm Settings
-	local autoFarmCard = QuestPage:Card({ Title = "Auto Farm", Icon = "scroll-text" })
+	local autoFarmCard = QuestPage:Card({ Title = "Auto farm", Icon = "scroll-text" })
 	local function farmToggle(card, title, key, desc)
 		card:Toggle({ Title = title, Desc = desc, Flag = "farm_" .. key:lower(), Default = false, Callback = function(on)
 			if on ~= farm[key] then if on then platformOn() else platformOff() end end
 			farm[key] = on
 		end })
 	end
-	farmToggle(autoFarmCard, "Green Scroll Farm", "Scroll", "Takes scroll quests nd does em")
-	farmToggle(autoFarmCard, "Boss Farm", "Boss", "Fights bosses when they're ready")
+	farmToggle(autoFarmCard, "Green scroll farm", "Scroll", "Takes scroll quests nd does em")
+	farmToggle(autoFarmCard, "Boss farm", "Boss", "Fights bosses when they're ready")
 	-- (auto rank stops once your spins reach this; the amount sits on the same line)
 	autoFarmCard:Toggle({ Title = "Stop at spins", Desc = "Stops auto rank at this many spins", Flag = "rank_stop", Default = false, Callback = function(v) farm.RankStop = v end,
 		Slider = { Flag = "rank_stopat", Min = 50, Max = 1000, Step = 10, Default = 500, Callback = function(v) farm.RankStopAt = v end } })
@@ -2534,10 +2533,10 @@ do
 
 	local Conf = QuestPage:Card({ Title = "Farm options", Icon = "hammer-wrench", Side = "Right" })
 	pages.FarmOptions = Conf
-	Conf:Toggle({ Title = "Legacy Farm Mode", Desc = "M1 + E, stays close", Flag = "farm_legacy", Default = true, Callback = function(v)
+	Conf:Toggle({ Title = "Legacy farm mode", Desc = "M1 + E, stays close", Flag = "farm_legacy", Default = true, Callback = function(v)
 		Attack.Mode = v and "Legacy (M1 + E)" or "Jutsu (E)"
 	end })
-	Conf:Toggle({ Title = "NPC Kill Aura", Desc = "Hits every npc near u", Flag = "farm_aura", Default = false, Callback = function(v) hub.FarmAura = v end })
+	Conf:Toggle({ Title = "NPC kill aura", Desc = "Hits every npc near u", Flag = "farm_aura", Default = false, Callback = function(v) hub.FarmAura = v end })
 
 	-- Selection: Random (whichever boss is ready) or Specific (only the ticked ones; the list shows only then;
 	-- with nothing ticked it works like Random)
@@ -2552,7 +2551,7 @@ do
 		return pickedCard, dd
 	end
 	local bossList = names(bossGivers())
-	local BossSet, bossDD = pickCard("Boss Farm Settings", "skull", bossList, "BossSpecific", "BossSel", "farm_boss")
+	local BossSet, bossDD = pickCard("Boss farm", "skull", bossList, "BossSpecific", "BossSel", "farm_boss")
 	local bossTotal = 0
 	local bossBar = BossSet:Progress({ Title = "Bosses on map", Desc = "Ready to fight", Value = 0, Max = 1,
 		Format = function(v) return bossTotal > 0 and ("%d / %d ready"):format(v, bossTotal) or "none" end })
@@ -2956,7 +2955,7 @@ do
 	local dailyFlags = { punch = "dl_m1", rush = "dl_rush", chakra = "dl_chi", treejump = "dl_tree", fightboss = "fightboss" }
 	local dailyState = { dl_m1 = "PunchD", dl_rush = "Rush", dl_chi = "Chi", dl_tree = "TreeD" }   -- flag -> farm field
 	-- Daily Tracker: a bar per daily the game gave you (green once it is done)
-	local trackerCard = DailyPage:Card({ Title = "Daily Tracker", Icon = "list-checks", Side = "Right" })
+	local trackerCard = DailyPage:Card({ Title = "Daily tracker", Icon = "list-checks", Side = "Right" })
 	local trackerHead = trackerCard:HeaderText({ Text = "" })
 	local dailyLabels = { punch = "M1", rush = "Rush", chakra = "Chi charge", treejump = "Tree jumps", fightboss = "Boss quest" }
 	local dailyBars = {}
@@ -3373,10 +3372,10 @@ if Tabs.Spin then                                                 -- main menu o
 		env.RELL_BOOT_CANCEL = true
 		if env.RELLStop then env.RELLStop() end
 	end
-	local RellCard = RellPage:Card({ Title = "Auto Spin RELL", Icon = "frog", Desc = "Spins bloodlines till u get RELL" })
+	local RellCard = RellPage:Card({ Title = "Auto spin RELL", Icon = "frog", Desc = "Spins bloodlines till u get RELL" })
 	-- Open and Stop side by side
 	local rellRow = RellCard:Row({ Widths = { 2, 1 } })
-	rellRow:Button({ Title = "Open Auto Spin RELL", Style = "Primary", Callback = function()
+	rellRow:Button({ Title = "Open auto spin RELL", Style = "Primary", Callback = function()
 		if placeType ~= "menu" then
 			return notify("Auto Spin RELL", "Only works in the main menu (now: " .. placeName() .. ")", "triangle-alert", "warning")
 		end
@@ -3432,13 +3431,13 @@ end
 ----- Player: Shindo -----
 do
 	local playerTab = playerPage                                      -- Game · NPC kill aura · Scroll snipe, with Misc / Spectate below
-	local shindo = { NoCombat = false, Unbreak = false, Aura = false, Scroll = false, ScrollSpawn = true }
+	local shindo = { NoCombat = false, Unbreak = false, Scroll = false, ScrollSpawn = true }
 
 	-- Combat › Defense: disable in combat, immortal, unbreakable blocks (Auto Perfect Block is added below them, in
-	-- Mechanics); Player › General keeps the kill aura, display rank and anti-AFK
+	-- Mechanics); Player › General keeps display rank and anti-AFK (the kill aura is in Farm › Quests › Farm options)
 	local Game = pages.Defense:Card({ Title = "Defense", Icon = "shield-half", Side = "Left" })
 	pages.DefenseCard = Game
-	local PlayerCard = playerTab:Card({ Title = "Player", Icon = "smile", Side = "Left" })
+	local PlayerCard = playerTab:Card({ Title = "Misc", Icon = "smile", Side = "Left" })
 	Game:Toggle({ Title = "Disable in combat", Desc = "Lets u tp / leave mid fight", Flag = "sh_nocombat", Default = false, Callback = function(v) shindo.NoCombat = v end })
 	Game:Toggle({ Title = "Immortal", Desc = "Gets up right away when knocked", Flag = "sh_immortal", Default = false,
 		Callback = function(v) shindo.Immortal = v end })
@@ -3486,7 +3485,6 @@ do
 	end)
 
 	local Aura = PlayerCard
-	Aura:Toggle({ Title = "NPC Kill Aura", Desc = "Hits every npc near u", Flag = "sh_aura", Default = false, Callback = function(v) shindo.Aura = v end })
 	-- Kill aura: hits only the current target. If the farm is attacking a mob it is that mob, otherwise the closest valid NPC.
 	-- The target's "antiexploit" is removed and its health is set to its negative, as NukePlat does (Health = -Health, 5 times; client side).
 	-- Runs when either Player > NPC kill aura or Farm > Configurations is on.
@@ -3515,7 +3513,7 @@ do
 		return best
 	end
 	hubConnect(RunService.Heartbeat, function()
-		if not (hub.Running and (shindo.Aura or hub.FarmAura)) then return end
+		if not (hub.Running and hub.FarmAura) then return end
 		local r = rootPart()
 		local folder = workspace:FindFirstChild("npc")
 		if not (r and folder) then return end
@@ -4366,7 +4364,7 @@ local function sameMoveset(a, b, names)
 	return compared > 0
 end
 
-local PickCard = MovesetPage:Card({ Title = "Player", Icon = "users", Desc = "Whose moveset to show" })
+local PickCard = MovesetPage:Card({ Title = "Pick player", Icon = "users", Desc = "Whose moveset to show" })
 local status = PickCard:Label({ Text = "", Dot = "success", AutoHide = true })
 PickCard:PlayerList({ Multi = false, IncludeSelf = true, Height = 150, Callback = function(id)
 	shown.player = (id and Players:GetPlayerByUserId(id)) or LocalPlayer
@@ -4654,10 +4652,10 @@ do
 	end)
 
 	local mechCard = mechPage:Card({ Title = "Mechanics", Icon = "wrench" })
-	mechCard:Toggle({ Title = "Anti FreeFall", Desc = "No skydiving state", Flag = "mc_freefall", Default = false, Callback = function(v) setPassive("AntiFreeFall", v) end })
-	mechCard:Toggle({ Title = "Anti Mode Fly", Desc = "No mode flight", Flag = "mc_modefly", Default = false, Callback = function(v) setPassive("AntiModeFly", v) end })
-	mechCard:Toggle({ Title = "Anti Wall Walk", Desc = "No wall walkin", Flag = "mc_wallwalk", Default = false, Callback = function(v) setPassive("AntiWallWalk", v) end })
-	pages.DefenseCard:Toggle({ Title = "Auto Perfect Block", Desc = "Blocks big hits (200K+) by itself", Flag = "mc_perfectblock", Default = false,
+	mechCard:Toggle({ Title = "Anti freefall", Desc = "No skydiving state", Flag = "mc_freefall", Default = false, Callback = function(v) setPassive("AntiFreeFall", v) end })
+	mechCard:Toggle({ Title = "Anti mode fly", Desc = "No mode flight", Flag = "mc_modefly", Default = false, Callback = function(v) setPassive("AntiModeFly", v) end })
+	mechCard:Toggle({ Title = "Anti wall walk", Desc = "No wall walkin", Flag = "mc_wallwalk", Default = false, Callback = function(v) setPassive("AntiWallWalk", v) end })
+	pages.DefenseCard:Toggle({ Title = "Auto perfect block", Desc = "Blocks big hits (200K+) by itself", Flag = "mc_perfectblock", Default = false,
 		Callback = function(v) mech.PerfectBlock = v end })
 
 	local resetCard = pages.Defense:Card({ Title = "Auto reset", Icon = "heart", Side = "Right" })
@@ -5151,7 +5149,7 @@ do
 	end
 	hub.Cleanup[#hub.Cleanup + 1] = function() for name in pairs(fixes) do stopFix(name) end end
 
-	local GraphicsPage = Tabs.Visuals:Page("Graphics")
+	local GraphicsPage = Tabs.Visuals:Page("World")
 	local gfxCard = GraphicsPage:Card({ Title = "Graphics", Icon = "sun-moon" })
 	for _, item in ipairs({
 		{ "disablePostEffects", "Disable post effects", "Blur, bloom nd sun rays" },
