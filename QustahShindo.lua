@@ -3079,9 +3079,24 @@ do
 		end
 		return nil                                                   -- (the menu not built yet: looked for again later)
 	end
+	-- the entry with the display name: a direct child of alljutsu, else one nested deeper (weapons and kenjutsu
+	-- styles sit in sub-folders); the deep lookup is indexed once and redone only for a code it did not have
+	local deep
 	local function nameOf(code)
 		local aj = ReplicatedStorage:FindFirstChild("alljutsu")
-		return labelFor(code, aj and aj:FindFirstChild(code))
+		if not aj then return code end
+		local inst = aj:FindFirstChild(code)
+		if not realName(inst) then
+			if not deep or deep[code] == nil then
+				deep = {}
+				for _, d in ipairs(aj:GetDescendants()) do
+					if d.Name == "REALNAME" and d.Parent and deep[d.Parent.Name] == nil then deep[d.Parent.Name] = d.Parent end
+				end
+				if deep[code] == nil then deep[code] = false end
+			end
+			inst = deep[code] or inst
+		end
+		return labelFor(code, inst)
 	end
 	local function minutesText(m)
 		m = math.max(0, math.floor(m + 0.5))
