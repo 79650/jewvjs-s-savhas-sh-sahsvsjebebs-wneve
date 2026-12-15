@@ -611,6 +611,7 @@ local defaultFlags = {
 	["sc mytime"] = false,
 	["sc rarity"] = "All",
 	["sc maps"] = {},
+	["sc categories"] = {},
 	-- Spin
 	["is autosave"] = true,
 	["is bl on"] = false,
@@ -3046,14 +3047,15 @@ end
 -- AM/PM; the menu's "EST" text shows the same value). A spawned scroll stays 25 minutes or until the next full hour,
 -- whichever comes first (the wiki's spawn list); the ones already over in the current 12-hour round go to their own
 -- tab (Passed). Names come from REALNAME (of the code, or of it without its BOSSDROP / unlock part), and "have it"
--- from statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without its BOSSDROP / unlock part).
--- One wide card: Timed / Passed / Boss drops as tables (a dot per row: green out now, orange within 5 minutes, grey
--- later) and Settings: the game's clock, how many u own, the switches, "My time" (the times in the PC's own clock,
--- worked out from how far each one is from the game's clock), the rarity / map filters (timed scrolls only) and the
+-- from statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without its BOSSDROP / unlock
+-- part). One wide card: Timed / Passed / Boss drops as tables (a dot per row: green out now, orange within 5 minutes,
+-- grey later) and Settings: the game's clock, how many u own, the switches, "My time" (the times in the PC's own
+-- clock, worked out from how far each one is from the game's clock), the rarity / map filters (timed scrolls only),
+-- the category filter (the menu's sections), the "!" with what a move needs (alljutsu.<code>.stats / Story), and the
 -- scroll snipe (its loop sits with the Shindo farm code below).
 do
 	local ScrollPage = Tabs.Farm:Page("Scrolls")
-	local scrolls = { HideOwned = true, Notify = false, NotifyBefore = 5, Life = 25, Told = {}, MyTime = false, MinRarity = 0, Maps = {} }
+	local scrolls = { HideOwned = true, Notify = false, NotifyBefore = 5, Life = 25, Told = {}, MyTime = false, MinRarity = 0, Maps = {}, Categories = {} }
 	-- minutes a scroll spawned at `at` (minutes into the round) stays: 25, cut short at the next full hour
 	local function lifeOf(at)
 		local toHour = 60 - at % 60
@@ -3131,6 +3133,69 @@ do
 		local base = baseCode(code)
 		return realName(entryOf(aj, code) or (base ~= code and entryOf(aj, base)) or nil) or code
 	end
+	-- the menu's sections ([Taijutsu-Arts], [Summoning]...): each button belongs to the header above it, by the menu's
+	-- order (LayoutOrder under a layout, else the position); worked out again when the menu's children change
+	local sections, sectionsCount = {}, -1
+	local function categoryOf(code)
+		local tab = subMenu()
+		if not tab then return nil end
+		local children = tab:GetChildren()
+		if #children ~= sectionsCount then
+			sectionsCount, sections = #children, {}
+			local layout = tab:FindFirstChildWhichIsA("UIGridStyleLayout")
+			local items = {}
+			for _, c in ipairs(children) do
+				local header = c:IsA("TextLabel") and tostring(c.Text):match("^%[(.+)%]$")
+				if header or c:IsA("ImageButton") then
+					local y = layout and c.LayoutOrder or (c.Position.Y.Scale * 1e6 + c.Position.Y.Offset)
+					items[#items + 1] = { obj = c, header = header, y = y, x = c.Position.X.Scale * 1e6 + c.Position.X.Offset }
+				end
+			end
+			table.sort(items, function(a, b)
+				if a.y ~= b.y then return a.y < b.y end
+				if (a.header ~= nil) ~= (b.header ~= nil) then return a.header ~= nil end
+				return a.x < b.x
+			end)
+			local current
+			for _, item in ipairs(items) do
+				if item.header then current = (item.header:gsub("%-", " ")) else sections[item.obj.Name] = current end
+			end
+		end
+		return sections[code] or sections[baseCode(code)]
+	end
+	-- what a move needs before it can be learnt: alljutsu.<code>.stats (level, ninjutsu, taijutsu, chi, ryo) and
+	-- Story (a story rank, with the village unless any village will do; "Creator" ones have none)
+	local statNames = { { "lvl", "Lvl" }, { "nin", "Nin" }, { "tai", "Tai" }, { "cha", "Chi" } }
+	local function thousands(n)
+		local text = tostring(math.floor(n))
+		repeat local done text, done = text:gsub("^(%-?%d+)(%d%d%d)", "%1,%2") until done == 0
+		return text
+	end
+	local requirements = {}
+	local function requirementsOf(code)
+		if requirements[code] ~= nil then return requirements[code] or nil end
+		local aj = ReplicatedStorage:FindFirstChild("alljutsu")
+		local base = baseCode(code)
+		local entry = aj and (entryOf(aj, code) or (base ~= code and entryOf(aj, base)) or nil)
+		local parts = {}
+		local stats = entry and entry:FindFirstChild("stats")
+		if stats then
+			for _, pair in ipairs(statNames) do
+				local v = stats:FindFirstChild(pair[1])
+				if v and tonumber(v.Value) and tonumber(v.Value) > 0 then parts[#parts + 1] = pair[2] .. " " .. thousands(v.Value) end
+			end
+			local ryo = stats:FindFirstChild("ryo")
+			if ryo and tonumber(ryo.Value) and tonumber(ryo.Value) > 0 then parts[#parts + 1] = thousands(ryo.Value) .. " Ryo" end
+		end
+		local story = entry and entry:FindFirstChild("Story")
+		local team, rank = story and story:FindFirstChild("team"), story and story:FindFirstChild("rank")
+		if team and rank and team.Value ~= "Creator" then
+			parts[#parts + 1] = "Story rank " .. tostring(rank.Value) .. (team.Value ~= "All" and (" (" .. tostring(team.Value) .. ")") or "")
+		end
+		local text = #parts > 0 and table.concat(parts, " · ") or nil
+		if entry then requirements[code] = text or false end            -- (cached once the entry is there)
+		return text
+	end
 	-- under 5 minutes in minutes and seconds ("4 min 30 sec", "45 sec"), else in minutes
 	local function minutesText(m)
 		m = math.max(0, m)
@@ -3158,6 +3223,7 @@ do
 				local loc, rar, pct = c:FindFirstChild("location"), c:FindFirstChild("rarity"), c:FindFirstChild("percentage")
 				local e = { code = c.Name, place = shortPlace(loc and loc.Value), rarity = rar and tonumber(rar.Value), chance = pct and tostring(pct.Value) or "" }
 				e.owned = owned(c.Name)
+				e.category = categoryOf(c.Name)
 				local h, m = tostring(c.Value):match("^(%d+):(%d+)$")
 				if h then
 					e.time, e.at = c.Value, (tonumber(h) % 12) * 60 + tonumber(m)
@@ -3209,9 +3275,13 @@ do
 	-- the maps of the spawn list (more are added as the game names them)
 	local mapNames = { "Blaze", "Dawn Hideout", "Dunes", "Dunes Village", "Ember", "Forest of Embers", "Great Narumaki Bridge", "Haze",
 		"Jejunes", "Nimbus", "Obelisk", "Shindai Valley", "Tempest", "Training Fields" }
-	local function passes(e)
-		if e.rarity and e.rarity < scrolls.MinRarity then return false end
-		if next(scrolls.Maps) and not scrolls.Maps[e.place] then return false end
+	-- the menu's sections (more are added as the menu names them)
+	local categoryNames = { "GEN 1 Tailed", "GEN 2 Tailed", "GEN 3 Tailed", "Hidden Technique", "Illusionary", "Medical", "Mode Awakenings",
+		"Race Spec", "Summoning", "Taijutsu Arts", "Vanishing Clones" }
+	local function passes(e, timed)
+		if timed and e.rarity and e.rarity < scrolls.MinRarity then return false end
+		if timed and next(scrolls.Maps) and not scrolls.Maps[e.place] then return false end
+		if next(scrolls.Categories) and not scrolls.Categories[e.category or ""] then return false end
 		return true
 	end
 	local function bossOf(e)
@@ -3237,6 +3307,12 @@ do
 		Callback = function(list)
 			scrolls.Maps = {}
 			for _, name in ipairs(type(list) == "table" and list or {}) do scrolls.Maps[name] = true end
+			if refreshLists then refreshLists() end
+		end })
+	local categoriesDrop = settings:Dropdown({ Title = "Category", Flag = "sc_categories", Multi = true, NoneText = "All categories", Items = categoryNames,
+		Callback = function(list)
+			scrolls.Categories = {}
+			for _, name in ipairs(type(list) == "table" and list or {}) do scrolls.Categories[name] = true end
 			if refreshLists then refreshLists() end
 		end })
 	settings:Toggle({ Title = "Hide unlocked", Desc = "Leaves out da scrolls u already have", Flag = "sc_hideowned", Default = true,
@@ -3276,23 +3352,30 @@ do
 			end
 		end
 		if added then table.sort(mapNames) mapsDrop:Refresh(mapNames) end
+		local addedCategory = false
+		for _, list in ipairs({ timed, passed, drops }) do
+			for _, e in ipairs(list) do
+				if e.category and not table.find(categoryNames, e.category) then categoryNames[#categoryNames + 1] = e.category addedCategory = true end
+			end
+		end
+		if addedCategory then table.sort(categoryNames) categoriesDrop:Refresh(categoryNames) end
 		local function rows(list, row)
 			local out = {}
 			for _, e in ipairs(list) do
-				if not (scrolls.HideOwned and e.owned) and (list == drops or passes(e)) then out[#out + 1] = row(e) end
+				if not (scrolls.HideOwned and e.owned) and passes(e, list ~= drops) then out[#out + 1] = row(e) end
 			end
 			return out
 		end
 		timedList:SetItems(rows(timed, function(e)
 			local dot = e.left and "success" or ((e.wait or 99) <= 5 and "warning" or "muted")
 			local spawn, despawn = timesOf(e)
-			return { nameOf(e.code), e.place, spawn, despawn, e.rarity and ("1/" .. e.rarity) or "?", Dot = dot, Code = e.code }
+			return { nameOf(e.code), e.place, spawn, despawn, e.rarity and ("1/" .. e.rarity) or "?", Dot = dot, Info = requirementsOf(e.code), Code = e.code }
 		end))
 		passedList:SetItems(rows(passed, function(e)
 			local spawn, despawn = timesOf(e)
-			return { nameOf(e.code), e.place, spawn, despawn, e.rarity and ("1/" .. e.rarity) or "?", Dot = "muted", Code = e.code }
+			return { nameOf(e.code), e.place, spawn, despawn, e.rarity and ("1/" .. e.rarity) or "?", Dot = "muted", Info = requirementsOf(e.code), Code = e.code }
 		end))
-		dropList:SetItems(rows(drops, function(e) return { nameOf(e.code), bossOf(e), e.chance, Code = e.code } end))
+		dropList:SetItems(rows(drops, function(e) return { nameOf(e.code), bossOf(e), e.chance, Info = requirementsOf(e.code), Code = e.code } end))
 	end
 	loop("Scroll list", 5, whenVisible(listCard.frame, refreshLists))
 
@@ -3538,11 +3621,51 @@ if Tabs.Spin then                                                 -- main menu o
 		end
 	end)
 
-	local function category(page, side, title, icon, listKey, items, slotKey, slotItems, onFlag, onKey, desc)
+	-- Each item's real spin chance, as the game's own Mastery menu shows it (Main.ingame.Menu.BossTab.<code>.rarity):
+	-- the game rewrites that text to the share of its pool ("... 2.50%", the reduce passes counted); before that it
+	-- reads "[n/d]", taken as n/d. Nil for items the menu does not list.
+	local function spinChance(code)
+		local gui = mainGui()
+		local ingame = gui and gui:FindFirstChild("ingame")
+		local menu = ingame and ingame:FindFirstChild("Menu")
+		local tab = menu and menu:FindFirstChild("BossTab")
+		local entry = tab and tab:FindFirstChild(code)
+		local label = entry and entry:FindFirstChild("rarity")
+		if not (label and label:IsA("TextLabel")) then return nil end
+		local text = tostring(label.Text)
+		local pct = tonumber(text:match("([%d%.]+)%%%s*$"))
+		if pct then return pct end
+		local n, d = text:match("%[(%d+)%s*/%s*(%d+)%]")
+		n, d = tonumber(n), tonumber(d)
+		return (n and d and d > 0) and (n / d * 100) or nil
+	end
+	-- the chance one spin lands on any of `codes`, and about how many spins that takes
+	local function chanceText(codes)
+		local total, known = 0, false
+		for _, code in ipairs(codes or {}) do
+			local pct = spinChance(code)
+			if pct then total, known = total + pct, true end
+		end
+		if not known then return "-" end
+		local spins = total > 0 and math.ceil(100 / total) or nil
+		return string.format("%.2f%%", total) .. (spins and (" · ~" .. spins .. " spins") or "")
+	end
+
+	local function category(page, side, title, icon, listKey, items, slotKey, slotItems, onFlag, onKey, desc, withChance)
 		local c = page:Card({ Title = title, Icon = icon, Side = side, Desc = desc })
+		local chanceRow
 		-- lists show display names; saves and spin checks use code names
 		local dd = c:Dropdown({ Title = "Wanted", Flag = onFlag .. "_list", Multi = true, Items = orDash(items), Default = mapList(infSpin[listKey], toLabel), Search = true,
-			Callback = function(list) infSpin[listKey] = mapList(list, toCode) persist() end })
+			Callback = function(list)
+				infSpin[listKey] = mapList(list, toCode)
+				persist()
+				if chanceRow then chanceRow:Set(chanceText(infSpin[listKey])) end
+			end })
+		if withChance then
+			chanceRow = c:Info({ Title = "Chance per spin", Value = chanceText(infSpin[listKey]) })
+			-- (the game writes the percentages a moment after the menu loads, and again when a reduce pass changes)
+			loop("Spin chance " .. title, 5, whenVisible(c.frame, function() chanceRow:Set(chanceText(infSpin[listKey])) end))
+		end
 		if slotKey then
 			c:Dropdown({ Title = "Slots", Flag = onFlag .. "_slots", Multi = true, Items = slotItems, Default = infSpin[slotKey],
 				Callback = function(list) infSpin[slotKey] = list persist() end })
@@ -3558,9 +3681,9 @@ if Tabs.Spin then                                                 -- main menu o
 		end })
 		return dd
 	end
-	local ddE = category(InfPage, "Left", "Elements", "flame", "Elements", elementList, "ElemSlots", { "1", "2", "3", "4" }, "is_elem_on", "Element")
-	local ddB = category(InfPage, "Right", "Bloodlines", "droplet", "Bloodlines", bloodlineList, "BlSlots", { "1", "2", "3", "4" }, "is_bl_on", "Bloodline")
-	local ddK = category(InfPage, "Left", "Kenjutsu", "axe", "Kenjutsu", kenjutsuList, "KenSlots", { "1", "2" }, "is_ken_on", "Kenjutsu", "Each spin costs 10 spins")
+	local ddE = category(InfPage, "Left", "Elements", "flame", "Elements", elementList, "ElemSlots", { "1", "2", "3", "4" }, "is_elem_on", "Element", nil, true)
+	local ddB = category(InfPage, "Right", "Bloodlines", "droplet", "Bloodlines", bloodlineList, "BlSlots", { "1", "2", "3", "4" }, "is_bl_on", "Bloodline", nil, true)
+	local ddK = category(InfPage, "Left", "Kenjutsu", "axe", "Kenjutsu", kenjutsuList, "KenSlots", { "1", "2" }, "is_ken_on", "Kenjutsu", "Each spin costs 10 spins", true)
 	local ddR = category(InfPage, "Right", "Race", "alien", "Races", raceList, nil, nil, "is_race_on", "Race", "Costs RELL Coins, not reset")
 
 	local Set = InfPage:Card({ Title = "Settings", Icon = "settings-2", Wide = "Bottom" })
@@ -4576,6 +4699,131 @@ refreshShopNow = liveTable(shopTable, function()
 	return rows
 end)
 refreshShopNow()
+
+----- Loadout › Bag: what u own (statz.genkailevel) and putting it in a slot, as the game's Mastery menu does -----
+-- Owned as the game decides it: in genkailevel, and for elements / bloodlines sold directly (a price0..4 tier with
+-- ryo2 and robux) also the Bloodline Bag pass, a direct purchase (unlocked.directability_<code>) or a tier that is
+-- not DirectPurchaseOnly. Equipping is the game's own "kgbag": (slot, code) for elements and bloodlines, with
+-- slots 3 and 4 needing their pass (element3 / element4 or bulkelement, genkai3 / genkai4); (code, code[, true for
+-- slot 2]) for kenjutsu. The game's buttons name slots 3 and 4 e3 / e4 / kg3 / kg4; 1 and 2 are taken to follow suit.
+local BagPage = Tabs.Loadout:Page("Bag", { Compact = true })
+if placeType == "menu" then BagPage:SetHidden(true) end
+local priceTiers = { "price0", "price1", "price2", "price3", "price4" }
+local function bagKind(code)
+	local aj = ReplicatedStorage:FindFirstChild("alljutsu")
+	local entry = aj and aj:FindFirstChild(code)
+	if entry and entry:FindFirstChild("ELEMENT") then return "Element", entry end
+	if entry and entry:FindFirstChild("KG") then return "Bloodline", entry end
+	local ken = aj and aj:FindFirstChild("ALLKENSTYLES")
+	ken = ken and ken:FindFirstChild(code)
+	if ken then return "Kenjutsu", ken end
+	return nil
+end
+local function priceTier(entry)
+	if not entry or not entry.Parent or entry.Parent.Name ~= "alljutsu" then return nil end
+	for _, name in ipairs(priceTiers) do
+		local tier = entry:FindFirstChild(name)
+		if tier and tier:FindFirstChild("ryo2") and tier:FindFirstChild("robux") then return tier end
+	end
+	return nil
+end
+local function passOf(name) local g = LocalPlayer:FindFirstChild("gamepasses") return g and g:FindFirstChild(name) ~= nil end
+local function inBag(code, entry)
+	local st = statz()
+	local levels = st and st:FindFirstChild("genkailevel")
+	if not (levels and levels:FindFirstChild(code)) then return false end
+	local tier = priceTier(entry)
+	if not tier then return true end
+	local u = st:FindFirstChild("unlocked")
+	return (u and u:FindFirstChild("directability_" .. code) ~= nil) or passOf("genkaibag") or tier:FindFirstChild("DirectPurchaseOnly") == nil
+end
+-- { Element = { codes }, Bloodline = {...}, Kenjutsu = {...} }, display names sorted
+local function bagContents()
+	local out = { Element = {}, Bloodline = {}, Kenjutsu = {} }
+	local st = statz()
+	local levels = st and st:FindFirstChild("genkailevel")
+	for _, v in ipairs(levels and levels:GetChildren() or {}) do
+		local kind, entry = bagKind(v.Name)
+		if kind and inBag(v.Name, entry) then table.insert(out[kind], v.Name) end
+	end
+	for _, list in pairs(out) do
+		table.sort(list, function(a, b) return toLabel(a):lower() < toLabel(b):lower() end)
+	end
+	return out
+end
+local bagKinds = { "Element", "Bloodline", "Kenjutsu" }
+local bagType = "Element"
+local bagSlot = { Element = 1, Bloodline = 1, Kenjutsu = 1 }
+local bagPicks, bagDrops, bagSlotSegs = {}, {}, {}
+local BagPick = BagPage:Card({ Title = "Equip", Icon = "arrow-left-right", Desc = "Pick from ur bag, choose a slot, then Equip" })
+BagPick:Segment({ Title = "Type", Items = bagKinds, Default = bagType, Style = "Capsule", Wide = true, Callback = function(v)
+	bagType = v
+	for name, dd in pairs(bagDrops) do dd:SetVisible(name == v) end
+	for name, seg in pairs(bagSlotSegs) do seg:SetVisible(name == v) end
+end })
+BagPick:Spacer(8)
+for _, name in ipairs(bagKinds) do
+	bagDrops[name] = BagPick:Dropdown({ Title = name, Items = emptyList, Search = true,
+		Callback = function(v) bagPicks[name] = (v ~= "-" and v ~= nil) and toCode(v) or nil end })
+end
+for _, name in ipairs(bagKinds) do
+	bagSlotSegs[name] = BagPick:Segment({ Title = "Slot", Items = name == "Kenjutsu" and { "1", "2" } or { "1", "2", "3", "4" }, Default = "1", Style = "Pills",
+		Callback = function(v) bagSlot[name] = tonumber(v) or 1 end })
+end
+for _, name in ipairs(bagKinds) do
+	bagDrops[name]:SetVisible(name == bagType)
+	bagSlotSegs[name]:SetVisible(name == bagType)
+end
+BagPick:Button({ Title = "Equip", Style = "Primary", Callback = function()
+	local code, slot = bagPicks[bagType], bagSlot[bagType]
+	if not code then return notify("Bag", "Pick one from ur bag first", "list", "warning") end
+	if bagType == "Kenjutsu" then
+		if slot == 2 then
+			local u = statz() and statz():FindFirstChild("unlocked")
+			if not (u and u:FindFirstChild("kenjutsuslot2")) then return notify("Bag", "Kenjutsu slot 2 isn't unlocked", "lock", "warning") end
+			fire("kgbag", code, code, true)
+		else
+			fire("kgbag", code, code)
+		end
+	else
+		local element = bagType == "Element"
+		if slot >= 3 then
+			local pass = (element and "element" or "genkai") .. slot
+			if not (passOf(pass) or (element and passOf("bulkelement"))) then
+				return notify("Bag", bagType .. " slot " .. slot .. " needs its gamepass", "lock", "warning")
+			end
+		end
+		fire("kgbag", (element and "e" or "kg") .. slot, code)
+	end
+	notify("Bag", toLabel(code) .. " in " .. bagType .. " slot " .. slot, "check", "success")
+end })
+
+local BagList = BagPage:Card({ Title = "In ur bag", Icon = "list", Side = "Right" })
+local bagTable = BagList:Table({ Height = 240, Search = true, Sortable = false, Columns = { { Title = "Type", Width = 0.3 }, "Name" }, Items = {},
+	Empty = "Nothing in ur bag" })
+local lastBag
+local function refreshBag()
+	local contents = bagContents()
+	-- (only when something changed: setting a dropdown's items closes it if it is open)
+	local key = table.concat(contents.Element, ",") .. "|" .. table.concat(contents.Bloodline, ",") .. "|" .. table.concat(contents.Kenjutsu, ",")
+	if key == lastBag then return end
+	lastBag = key
+	local rows = {}
+	for _, kind in ipairs(bagKinds) do
+		local items = {}
+		for i, code in ipairs(contents[kind]) do
+			items[i] = labelFor(code, select(2, bagKind(code)))
+			rows[#rows + 1] = { kind, items[i] }
+		end
+		bagDrops[kind]:SetItems(#items > 0 and items or emptyList, true)
+		local chosen = bagDrops[kind]:Get()
+		bagPicks[kind] = (chosen ~= "-" and chosen ~= nil) and toCode(chosen) or nil
+	end
+	bagTable:SetItems(rows)
+end
+refreshBag()
+BagList:HeaderButton({ Title = "Refresh", Callback = function() lastBag = nil refreshBag() end })
+loop("Bag", 5, whenVisible(BagList.frame, refreshBag))           -- (genkailevel grows as u get things)
 
 ----- Loadout › Movesets: anyone's moveset in this server (what is on their keys, their elements, bloodlines,
 -- kenjutsu, style), now or in one of their saved movesets, and your own saves (the game's Movesets tab: 5 slots,
