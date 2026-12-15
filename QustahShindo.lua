@@ -4196,7 +4196,7 @@ local kindOrder = { "Element", "Bloodline", "Kenjutsu", "Style" }
 local kind, slot = "Element", 1
 local refreshCurrent
 
-local Pick = Loadout:Card({ Title = "Changer", Icon = "flame", Desc = "Pick type nd thing, choose a slot, then Apply" })
+local Pick = Loadout:Card({ Title = "Changer", Icon = "arrow-left-right", Desc = "Pick type nd thing, choose a slot, then Apply" })
 local typeDrops, slotSeg, applyGap = {}, nil, nil
 -- only the chosen type's list; the slot row only for types with slots
 local function showKind(v)
