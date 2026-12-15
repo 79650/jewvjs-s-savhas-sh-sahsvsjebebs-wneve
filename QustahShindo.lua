@@ -3197,7 +3197,7 @@ do
 
 	-- Left: the lists
 	local listCard = ScrollPage:Card({ Title = "Spawns", Icon = "scroll-text", Side = "Left" })
-	local listTabs = listCard:Tabs({ "Timed", "Boss drops", "Passed" })
+	local listTabs = listCard:Tabs({ "Timed", "Passed", "Boss drops" })
 	local timedList = listTabs.Timed:ItemList({ Items = {}, Rows = 9, Button = false, Icon = "scroll-text",
 		Placeholder = "Search scrolls, maps…", Empty = "No more scrolls this round", Callback = function() end })
 	local dropList = listTabs["Boss drops"]:ItemList({ Items = {}, Rows = 9, Button = false, Icon = "skull",
@@ -3252,7 +3252,7 @@ do
 			dropList:SetItems(dItems)
 		end
 		local pItems, pKey = build(passed, passedDesc)
-		countRow:Set(string.format("Timed %d · Drops %d · Passed %d", #items, #dItems, #pItems))
+		countRow:Set(string.format("Timed %d · Passed %d · Drops %d", #items, #pItems, #dItems))
 		if pKey ~= lastPassed then
 			lastPassed = pKey
 			passedList:SetItems(pItems)
