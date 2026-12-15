@@ -1540,7 +1540,7 @@ Checks:Slider({ Title = "Prediction strength", Flag = "sa_predstr", Min = 0, Max
 
 -- Right column: one FOV card with two tabs, Circle (on / off, size, origin) and Style (sides, thickness, colour,
 -- fill with its own colour and opacity, target line). The circle shows while silent aim is on.
-local FovCard = Combat:Card({ Title = "FOV", Icon = "locate", Side = "Right" })
+local FovCard = Combat:Card({ Title = "FOV", Icon = "diameter", Side = "Right" })
 local fovTabs = FovCard:Tabs({ "Circle", "Style" })
 local FovStyle = fovTabs.Style
 FovCard = fovTabs.Circle
@@ -3276,8 +3276,8 @@ if Tabs.Spin then                                                 -- main menu o
 	end
 	local ddE = category(InfPage, "Left", "Elements", "flame", "Elements", elementList, "ElemSlots", { "1", "2", "3", "4" }, "is_elem_on", "Element")
 	local ddB = category(InfPage, "Right", "Bloodlines", "droplet", "Bloodlines", bloodlineList, "BlSlots", { "1", "2", "3", "4" }, "is_bl_on", "Bloodline")
-	local ddK = category(InfPage, "Left", "Kenjutsu", "sword", "Kenjutsu", kenjutsuList, "KenSlots", { "1", "2" }, "is_ken_on", "Kenjutsu", "Each spin costs 10 spins")
-	local ddR = category(InfPage, "Right", "Race", "user-round", "Races", raceList, nil, nil, "is_race_on", "Race", "Costs RELL Coins, not reset")
+	local ddK = category(InfPage, "Left", "Kenjutsu", "axe", "Kenjutsu", kenjutsuList, "KenSlots", { "1", "2" }, "is_ken_on", "Kenjutsu", "Each spin costs 10 spins")
+	local ddR = category(InfPage, "Right", "Race", "alien", "Races", raceList, nil, nil, "is_race_on", "Race", "Costs RELL Coins, not reset")
 
 	local Set = InfPage:Card({ Title = "Settings", Icon = "settings-2", Wide = "Bottom" })
 	liveStatus(Set, "Inf Spin", function()
@@ -3296,7 +3296,7 @@ if Tabs.Spin then                                                 -- main menu o
 	Set:Toggle({ Title = "Save when done", Desc = "Saves nd goes home when u get it", Flag = "is_autosave", Default = infSpin.AutoSave,
 		Callback = function(v) infSpin.AutoSave = v persist() end })
 	local row = Set:Row()
-	row:Button({ Title = "Refresh lists", Icon = "refresh-cw", Callback = function()
+	row:Button({ Title = "Refresh lists", Callback = function()
 		elementList, bloodlineList, kenjutsuList, raceList = lists()
 		local function refreshWanted(dropdown, items, key)
 			dropdown:SetItems(orDash(items), true)
@@ -3308,8 +3308,8 @@ if Tabs.Spin then                                                 -- main menu o
 		refreshWanted(ddR, raceList, "Races")
 		persist()
 	end })
-	row:Button({ Title = "Reset spins", Icon = "rotate-ccw", Confirm = "Sure?", Callback = resetAndRejoin })
-	row:Button({ Title = "Save spins", Icon = "save", Style = "Soft", Confirm = "Sure?", Callback = saveAndLeave })
+	row:Button({ Title = "Reset spins", Hold = 0.75, Callback = resetAndRejoin })
+	row:Button({ Title = "Save spins", Style = "Soft", Hold = 0.75, Callback = saveAndLeave })
 	if (infSpin.On.Element or infSpin.On.Bloodline or infSpin.On.Kenjutsu) and placeType == "menu" then queueHub() end
 	-- Do not let the settings profile (AutoLoad) turn Inf Spin off: restore the json state after a rejoin
 	hub.AfterAutoLoad = hub.AfterAutoLoad or {}
@@ -3369,7 +3369,7 @@ if Tabs.Spin then                                                 -- main menu o
 		if env.RELLStop then env.RELLStop() end
 	end
 	local RellCard = RellPage:Card({ Title = "Auto Spin RELL", Icon = "frog", Desc = "Spins bloodlines till u get RELL" })
-	-- Open and Stop side by side; Stop has a red record dot
+	-- Open and Stop side by side
 	local rellRow = RellCard:Row({ Widths = { 2, 1 } })
 	rellRow:Button({ Title = "Open Auto Spin RELL", Style = "Primary", Callback = function()
 		if placeType ~= "menu" then
@@ -3377,7 +3377,7 @@ if Tabs.Spin then                                                 -- main menu o
 		end
 		if openRell() then Window:SetModule("Auto Spin RELL", "On", nil, { Tab = "Spin" }) end
 	end })
-	rellRow:Button({ Title = "Stop", Icon = "record", Style = "Danger", Callback = function()
+	rellRow:Button({ Title = "Stop", Style = "Danger", Callback = function()
 		env.RELL_BOOT_CANCEL = true
 		if env.RELLStop then env.RELLStop() end
 		queuePermission(rellStopFile, false)
