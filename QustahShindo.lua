@@ -3082,11 +3082,12 @@ do
 	local function subMenu()
 		return jutsuTab(LocalPlayer:FindFirstChildOfClass("PlayerGui")) or jutsuTab(ReplicatedStorage)
 	end
-	-- the menu's button for a spawn entry (for the code, or the move it stands for)
+	-- the menu's button for a spawn entry (for the code, or the move it stands for); a hidden button is a move the
+	-- game has taken out (the element swords), so it does not count
 	local function subButton(code)
 		local tab = subMenu()
 		local button = tab and (tab:FindFirstChild(code) or tab:FindFirstChild(baseCode(code)))
-		return button and button:IsA("GuiObject") and button or nil
+		return button and button:IsA("GuiObject") and button.Visible and button or nil
 	end
 	local function owned(code)
 		local st = statz()
