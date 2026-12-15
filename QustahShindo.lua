@@ -1598,8 +1598,8 @@ end
 ----- ESP live preview -----
 -- The overhead panel exactly as the in-game BillboardGui shows it (esp.BuildPanel / UpdatePanel), on a soft blurred
 -- colour background; no character. Values are your real ones (Humanoid health, combat.mode, your dodge cooldown) and
--- follow the settings at once. Drawn in the menu, so this part is GUI.
-local PreviewCard = EspPage:Card({ Title = "Preview", Icon = "image", Side = "Right" })
+-- follow the settings at once. Drawn in the menu, so this part is GUI. The card has no title row: only the preview.
+local PreviewCard = EspPage:Card({ Side = "Right" })              -- no title: just the live panel
 EspKit.Preview(PreviewCard, { Settings = settings, Renderer = esp, Read = function()
     local char = character()
     local hum = char and char:FindFirstChildOfClass("Humanoid")
