@@ -4257,7 +4257,7 @@ if placeType == "menu" then Shop:SetHidden(true) end           -- (menu: Loadout
 local shopKinds = { Clothing = { key = "cloth", slots = 4 }, Limited = { key = "limited", slots = 3 } }
 local shopKind, shopSlot = "Clothing", { Clothing = 1, Limited = 1 }
 local refreshShopNow
-local ShopPick = Shop:Card({ Title = "RC Shop", Icon = "shirt", Desc = "Pick type nd item, choose a slot, then Apply" })
+local ShopPick = Shop:Card({ Title = "RC Shop", Icon = "store", Desc = "Pick type nd item, choose a slot, then Apply" })
 local shopDrops, shopSlotSegs = {}, {}
 ShopPick:Segment({ Title = "Type", Items = { "Clothing", "Limited" }, Default = "Clothing", Style = "Capsule", Wide = true, Callback = function(v)
 	shopKind = v
