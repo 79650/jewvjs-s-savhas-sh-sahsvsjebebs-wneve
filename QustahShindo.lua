@@ -3042,9 +3042,10 @@ end
 -- chance; the ones with no time drop from a boss. GLOBALTIME.globalesttime is the game's own clock (12-hour, no
 -- AM/PM; the menu's "EST" text shows the same value). A spawned scroll stays 25 minutes or until the next full hour,
 -- whichever comes first (the wiki's spawn list); the ones already over in the current 12-hour round go to their own
--- tab (Passed). Names come from REALNAME (of the code, or of it without its BOSSDROP / unlock part), pictures from
--- that menu, and "have it" from statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without
--- its BOSSDROP / unlock part).
+-- tab (Passed). Names come from REALNAME (of the code, or of it without its BOSSDROP / unlock part), and "have it"
+-- from statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without its BOSSDROP / unlock part).
+-- One wide card: Timed / Passed / Boss drops as tables (a dot per row: green out now, orange within 5 minutes, grey
+-- later) and Settings (the game's clock, the owned count, the switches).
 do
 	local ScrollPage = Tabs.Farm:Page("Scrolls")
 	local scrolls = { HideOwned = true, Notify = false, NotifyBefore = 5, Life = 25, Told = {} }
@@ -3052,6 +3053,12 @@ do
 	local function lifeOf(at)
 		local toHour = 60 - at % 60
 		return math.min(scrolls.Life, toHour)
+	end
+	-- minutes into the round -> "hh:mm" as the game writes it
+	local function clockOf(m)
+		m = math.floor(m + 0.5) % 720
+		local h = math.floor(m / 60)
+		return string.format("%02d:%02d", h == 0 and 12 or h, m % 60)
 	end
 
 	local function timeFolder() return workspace:FindFirstChild("GLOBALTIME") end
@@ -3096,14 +3103,6 @@ do
 		local base = baseCode(code)
 		return u:FindFirstChild(code) ~= nil or u:FindFirstChild(code .. "scroll") ~= nil
 			or (base ~= code and (u:FindFirstChild(base) ~= nil or u:FindFirstChild(base .. "scroll") ~= nil))
-	end
-	local images = {}
-	local function imageOf(code)
-		if images[code] then return images[code] end
-		local button = subButton(code)
-		local ok, image = pcall(function() return button and button.Image end)
-		if ok and type(image) == "string" and image ~= "" then images[code] = image return image end
-		return nil                                                   -- (the menu not built yet: looked for again later)
 	end
 	-- the entry with the display name: a direct child of alljutsu, else one nested deeper (weapons and kenjutsu
 	-- styles sit in sub-folders), for the code or else the move it stands for; the deep lookup is indexed once and
@@ -3188,98 +3187,58 @@ do
 		end)
 		return timed, drops, now, passed
 	end
-	local function timedDesc(e)
-		local status = e.left and ("out now · " .. minutesText(e.left) .. " left") or (e.wait and ("in " .. minutesText(e.wait)) or "")
-		local parts = { e.place ~= "" and e.place or "?", e.time .. " AM/PM", e.rarity and ("1/" .. e.rarity) or nil, status }
-		if e.owned then parts[#parts + 1] = "have it" end
-		local out = {}
-		for _, p in ipairs(parts) do if p and p ~= "" then out[#out + 1] = p end end
-		return table.concat(out, " · ")
-	end
-	local function passedDesc(e)
-		local parts = { e.place ~= "" and e.place or "?", e.time .. " AM/PM", e.rarity and ("1/" .. e.rarity) or nil,
-			"next in " .. minutesText(e.wait or 0), minutesText(e.ago) .. " ago" }
-		if e.owned then parts[#parts + 1] = "have it" end
-		local out = {}
-		for _, p in ipairs(parts) do if p and p ~= "" then out[#out + 1] = p end end
-		return table.concat(out, " · ")
-	end
-	local function dropDesc(e)
+	local function bossOf(e)
 		local boss = e.place:gsub("%s*[Bb]oss [Dd]rop$", ""):gsub("%s*BOSS$", ""):gsub("%s*Drop$", "")
-		local out = { boss ~= "" and boss or "?", e.chance ~= "" and e.chance or nil }
-		if e.owned then out[#out + 1] = "have it" end
-		return table.concat(out, " · ")
+		return boss ~= "" and boss or "?"
 	end
 
-	-- The lists: one wide card
+	-- One wide card: the three lists and the settings as tabs
 	local listCard = ScrollPage:Card({ Title = "Spawns", Icon = "scroll-text", Wide = true })
-	local listTabs = listCard:Tabs({ "Timed", "Passed", "Boss drops" })
-	local timedList = listTabs.Timed:ItemList({ Items = {}, Rows = 9, Button = false, Icon = "scroll-text",
-		Placeholder = "Search scrolls, maps…", Empty = "No more scrolls this round", Callback = function() end })
-	local dropList = listTabs["Boss drops"]:ItemList({ Items = {}, Rows = 9, Button = false, Icon = "skull",
-		Placeholder = "Search drops, bosses…", Empty = "No boss drops", Callback = function() end })
-	local passedList = listTabs.Passed:ItemList({ Items = {}, Rows = 9, Button = false, Icon = "history",
-		Placeholder = "Search passed, maps…", Empty = "Nothing passed yet this round", Callback = function() end })
+	local listTabs = listCard:Tabs({ "Timed", "Passed", "Boss drops", "Settings" })
+	local timeColumns = { "Item", { Title = "Place", Width = 0.22 }, { Title = "Spawn Time", Width = 0.15 }, { Title = "Despawn", Width = 0.15 }, { Title = "Rarity", Width = 0.1 } }
+	local timedList = listTabs.Timed:Table({ Height = 300, Search = true, Sortable = false, Columns = timeColumns, Empty = "No more scrolls this round" })
+	local passedList = listTabs.Passed:Table({ Height = 300, Search = true, Sortable = false, Columns = timeColumns, Empty = "Nothing passed yet this round" })
+	local dropList = listTabs["Boss drops"]:Table({ Height = 300, Search = true, Sortable = false,
+		Columns = { "Item", { Title = "Boss", Width = 0.4 }, { Title = "Chance", Width = 0.15 } }, Empty = "No boss drops" })
 
-	-- Under it: options and the game's clock
-	local optCard = ScrollPage:Card({ Title = "Options", Icon = "settings-2", Side = "Left" })
-	local clockRow = optCard:Info({ Title = "Game time (EST)", Value = "-" })
-	local nextRow = optCard:Info({ Title = "Next for u", Value = "-" })
-	local countRow = optCard:Info({ Title = "Scrolls", Value = "-" })
+	local settings = listTabs.Settings
+	local clockRow = settings:Info({ Title = "Game time (EST)", Value = "-" })
+	local countRow = settings:Info({ Title = "Scrolls", Value = "-" })
 	local refreshLists
-	optCard:Toggle({ Title = "Hide unlocked", Desc = "Leaves out da scrolls u already have", Flag = "sc_hideowned", Default = true,
+	settings:Toggle({ Title = "Hide unlocked", Desc = "Leaves out da scrolls u already have", Flag = "sc_hideowned", Default = true,
 		Callback = function(v) scrolls.HideOwned = v if refreshLists then refreshLists() end end })
-	optCard:Toggle({ Title = "Notify before spawn", Desc = "For scrolls u don't have yet", Flag = "sc_notify", Default = false,
+	settings:Toggle({ Title = "Notify before spawn", Desc = "For scrolls u don't have yet", Flag = "sc_notify", Default = false,
 		Callback = function(v) scrolls.Notify = v end,
 		Slider = { Flag = "sc_notifymin", Min = 1, Max = 30, Default = 5, Suffix = " min", Callback = function(v) scrolls.NotifyBefore = v end } })
 
-	local lastTimed, lastDrops, lastPassed
 	function refreshLists()
 		local timed, drops, now, passed = readScrolls()
-		if now then
-			local h, m = math.floor(now / 60), math.floor(now % 60)
-			clockRow:Set(string.format("%02d:%02d", h == 0 and 12 or h, m))
-		end
-		local nextUp
-		local function build(list, describe)
-			local items, keys = {}, {}
+		if now then clockRow:Set(clockOf(now)) end
+		local have, all = 0, 0
+		for _, list in ipairs({ timed, passed, drops }) do
 			for _, e in ipairs(list) do
-				if not (scrolls.HideOwned and e.owned) then
-					items[#items + 1] = { Title = nameOf(e.code), Desc = describe(e), Image = imageOf(e.code), Code = e.code }
-					keys[#keys + 1] = e.code
-				end
+				all = all + 1
+				if e.owned then have = have + 1 end
 			end
-			return items, table.concat(keys, ",")
 		end
-		-- (refreshed every second while a shown time is under 5 minutes, so the seconds count down)
-		scrolls.Fast = false
-		for _, e in ipairs(timed) do
-			if not e.owned and not nextUp then nextUp = e end
-			if not (scrolls.HideOwned and e.owned) and ((e.left or e.wait or 99) < 5) then scrolls.Fast = true end
+		countRow:Set(string.format("Owned %d · Unowned %d", have, all - have))
+		local function rows(list, row)
+			local out = {}
+			for _, e in ipairs(list) do
+				if not (scrolls.HideOwned and e.owned) then out[#out + 1] = row(e) end
+			end
+			return out
 		end
-		nextRow:Set(nextUp and (nameOf(nextUp.code) .. " · " .. (nextUp.left and "out now" or ("in " .. minutesText(nextUp.wait or 0)))) or "-")
-		local items, key = build(timed, timedDesc)
-		if key ~= lastTimed then
-			lastTimed = key
-			timedList:SetItems(items)
-		else
-			for i, item in ipairs(items) do timedList:SetDesc(i, item.Desc) end
-		end
-		local dItems, dKey = build(drops, dropDesc)
-		if dKey ~= lastDrops then
-			lastDrops = dKey
-			dropList:SetItems(dItems)
-		end
-		local pItems, pKey = build(passed, passedDesc)
-		countRow:Set(string.format("Timed %d · Passed %d · Drops %d", #items, #pItems, #dItems))
-		if pKey ~= lastPassed then
-			lastPassed = pKey
-			passedList:SetItems(pItems)
-		else
-			for i, item in ipairs(pItems) do passedList:SetDesc(i, item.Desc) end
-		end
+		timedList:SetItems(rows(timed, function(e)
+			local dot = e.left and "success" or ((e.wait or 99) <= 5 and "warning" or "muted")
+			return { nameOf(e.code), e.place, e.time, clockOf(e.at + lifeOf(e.at)), e.rarity and ("1/" .. e.rarity) or "?", Dot = dot, Code = e.code }
+		end))
+		passedList:SetItems(rows(passed, function(e)
+			return { nameOf(e.code), e.place, e.time, clockOf(e.at + lifeOf(e.at)), e.rarity and ("1/" .. e.rarity) or "?", Dot = "muted", Code = e.code }
+		end))
+		dropList:SetItems(rows(drops, function(e) return { nameOf(e.code), bossOf(e), e.chance, Code = e.code } end))
 	end
-	loop("Scroll list", function() return scrolls.Fast and 1 or 5 end, whenVisible(listCard.frame, refreshLists))
+	loop("Scroll list", 5, whenVisible(listCard.frame, refreshLists))
 
 	-- a heads-up for each scroll u don't have, NotifyBefore minutes ahead (once per spawn)
 	loop("Scroll notify", 10, function()
