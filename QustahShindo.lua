@@ -4670,10 +4670,10 @@ do
 	-- when the cast ends or the skill is switched off. Global overrides every flight-based skill.
 	local skillCfg = {
 		{ id = "Global", title = "Global skill speed", speed = 200, desc = "Every flyin skill, beats da ones below" },
-		{ id = "Ray", title = "Ray Kerade 1.Skill", speed = 140 },
+		{ id = "Ray", title = "Ray Kerade 1st", speed = 140 },
 		{ id = "Wind", title = "Demon Warp", speed = 150 },
-		{ id = "Doku", title = "Doku 2.Skill", speed = 150 },
-		{ id = "Kamaki", title = "Kamaki Akuma 3.Skill", speed = 150 },
+		{ id = "Doku", title = "Doku 2nd", speed = 150 },
+		{ id = "Kamaki", title = "Kamaki Akuma 3rd", speed = 150 },
 	}
 	local skillOn = {}
 	for _, s in ipairs(skillCfg) do skillOn[s.id] = false end
