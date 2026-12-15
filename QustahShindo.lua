@@ -3036,12 +3036,13 @@ do
 end
 
 ----- Farm › Scrolls -----
--- Sub ability scrolls (the entries of ReplicatedStorage.alljutsu.taijutsu). The game keeps each one's spawn in
--- workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM and once PM), location, rarity and drop
--- chance; the ones with no time drop from a boss. GLOBALTIME.globalesttime is the game's own clock (12-hour, no AM/PM;
+-- The game keeps every scroll's spawn in workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM
+-- and once PM), location, rarity and drop chance; the ones with no time drop from a boss (sub abilities such as
+-- firebendingunlock among them). GLOBALTIME.globalesttime is the game's own clock (12-hour, no AM/PM;
 -- the menu's "EST" text shows the same value). A spawned scroll stays about 25 minutes; the ones already over in the
--- current 12-hour round are left out. Names come from REALNAME, pictures from the game's own menu
--- (Main.ingame.Menu.JutsuTab.<code>), and "have it" from statz.unlocked.<code> or <code>scroll (the scroll picked up).
+-- current 12-hour round are left out. Names come from REALNAME (of the code, or of it without its BOSSDROP / unlock
+-- part), pictures from the game's own menu (Main.ingame.Menu.JutsuTab / WeaponsTab.<code>), and "have it" from
+-- statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without its BOSSDROP / unlock part).
 do
 	local ScrollPage = Tabs.Farm:Page("Scrolls")
 	local scrolls = { HideOwned = true, Notify = false, NotifyBefore = 5, Life = 25, Told = {} }
@@ -3059,16 +3060,18 @@ do
 		local text = tostring(location or ""):gsub("^%[RPG%]%s*", ""):gsub("^Village:%s*", ""):gsub("%s+$", "")
 		return text
 	end
+	-- the move a spawn entry stands for: BOSSDROPrasentoss -> rasentoss, firebendingunlock -> firebending
+	local function baseCode(code)
+		local base = code:gsub("^BOSSDROP", ""):gsub("unlock$", "")
+		return base ~= "" and base or code
+	end
 	local function owned(code)
 		local st = statz()
 		local u = st and st:FindFirstChild("unlocked")
-		return u ~= nil and (u:FindFirstChild(code) ~= nil or u:FindFirstChild(code .. "scroll") ~= nil)
-	end
-	-- a sub ability, or anything while the taijutsu folder is not there yet
-	local function isSubAbility(code)
-		local aj = ReplicatedStorage:FindFirstChild("alljutsu")
-		local tj = aj and aj:FindFirstChild("taijutsu")
-		return tj == nil or tj:FindFirstChild(code) ~= nil
+		if not u then return false end
+		local base = baseCode(code)
+		return u:FindFirstChild(code) ~= nil or u:FindFirstChild(code .. "scroll") ~= nil
+			or (base ~= code and (u:FindFirstChild(base) ~= nil or u:FindFirstChild(base .. "scroll") ~= nil))
 	end
 	local images = {}
 	local function imageOf(code)
@@ -3077,32 +3080,37 @@ do
 		local menu = gui and gui:FindFirstChild("Main")
 		menu = menu and menu:FindFirstChild("ingame")
 		menu = menu and menu:FindFirstChild("Menu")
-		local tab = menu and menu:FindFirstChild("JutsuTab")
-		local button = tab and tab:FindFirstChild(code)
-		if button and button:IsA("GuiObject") then
-			local ok, image = pcall(function() return button.Image end)
-			if ok and type(image) == "string" and image ~= "" then images[code] = image return image end
+		for _, tab in ipairs({ "JutsuTab", "WeaponsTab" }) do
+			local folder = menu and menu:FindFirstChild(tab)
+			local button = folder and (folder:FindFirstChild(code) or folder:FindFirstChild(baseCode(code)))
+			if button and button:IsA("GuiObject") then
+				local ok, image = pcall(function() return button.Image end)
+				if ok and type(image) == "string" and image ~= "" then images[code] = image return image end
+			end
 		end
 		return nil                                                   -- (the menu not built yet: looked for again later)
 	end
 	-- the entry with the display name: a direct child of alljutsu, else one nested deeper (weapons and kenjutsu
-	-- styles sit in sub-folders); the deep lookup is indexed once and redone only for a code it did not have
+	-- styles sit in sub-folders), for the code or else the move it stands for; the deep lookup is indexed once and
+	-- redone only for a name it did not have
 	local deep
+	local function entryOf(aj, name)
+		local inst = aj:FindFirstChild(name)
+		if realName(inst) then return inst end
+		if not deep or deep[name] == nil then
+			deep = {}
+			for _, d in ipairs(aj:GetDescendants()) do
+				if d.Name == "REALNAME" and d.Parent and deep[d.Parent.Name] == nil then deep[d.Parent.Name] = d.Parent end
+			end
+			if deep[name] == nil then deep[name] = false end
+		end
+		return deep[name] or nil
+	end
 	local function nameOf(code)
 		local aj = ReplicatedStorage:FindFirstChild("alljutsu")
 		if not aj then return code end
-		local inst = aj:FindFirstChild(code)
-		if not realName(inst) then
-			if not deep or deep[code] == nil then
-				deep = {}
-				for _, d in ipairs(aj:GetDescendants()) do
-					if d.Name == "REALNAME" and d.Parent and deep[d.Parent.Name] == nil then deep[d.Parent.Name] = d.Parent end
-				end
-				if deep[code] == nil then deep[code] = false end
-			end
-			inst = deep[code] or inst
-		end
-		return labelFor(code, inst)
+		local base = baseCode(code)
+		return realName(entryOf(aj, code) or (base ~= code and entryOf(aj, base)) or nil) or code
 	end
 	local function minutesText(m)
 		m = math.max(0, math.floor(m + 0.5))
@@ -3117,23 +3125,21 @@ do
 		local folder = g and g:FindFirstChild("clienttell")
 		local now = clockMinutes()
 		for _, c in ipairs(folder and folder:GetChildren() or {}) do
-			if isSubAbility(c.Name) then
-				local loc, rar, pct = c:FindFirstChild("location"), c:FindFirstChild("rarity"), c:FindFirstChild("percentage")
-				local e = { code = c.Name, place = shortPlace(loc and loc.Value), rarity = rar and tonumber(rar.Value), chance = pct and tostring(pct.Value) or "" }
-				e.owned = owned(c.Name)
-				local h, m = tostring(c.Value):match("^(%d+):(%d+)$")
-				if h then
-					e.time, e.at = c.Value, (tonumber(h) % 12) * 60 + tonumber(m)
-					if now then
-						local since = (now - e.at) % 720
-						if since < scrolls.Life then e.left = scrolls.Life - since else e.wait = (e.at - now) % 720 end
-						-- already over in this round; one early in the next round still counts when it is within the hour
-						if not e.left and e.at < now and e.wait > 60 then e.over = true end
-					end
-					if not e.over then timed[#timed + 1] = e end
-				else
-					drops[#drops + 1] = e
+			local loc, rar, pct = c:FindFirstChild("location"), c:FindFirstChild("rarity"), c:FindFirstChild("percentage")
+			local e = { code = c.Name, place = shortPlace(loc and loc.Value), rarity = rar and tonumber(rar.Value), chance = pct and tostring(pct.Value) or "" }
+			e.owned = owned(c.Name)
+			local h, m = tostring(c.Value):match("^(%d+):(%d+)$")
+			if h then
+				e.time, e.at = c.Value, (tonumber(h) % 12) * 60 + tonumber(m)
+				if now then
+					local since = (now - e.at) % 720
+					if since < scrolls.Life then e.left = scrolls.Life - since else e.wait = (e.at - now) % 720 end
+					-- already over in this round; one early in the next round still counts when it is within the hour
+					if not e.left and e.at < now and e.wait > 60 then e.over = true end
 				end
+				if not e.over then timed[#timed + 1] = e end
+			else
+				drops[#drops + 1] = e
 			end
 		end
 		-- out now first (least time left first), then by how soon
