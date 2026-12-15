@@ -1568,7 +1568,7 @@ local EspPage = Visuals:Page("ESP")
 
 -- Card tabs: ESP (Range / Performance), Elements (Text / Health / Mode) on the left; Preview and Chams (Fill / Outline)
 -- on the right; Target pins below.
-local General = EspPage:Card({ Title = "ESP", Icon = "scan-eye", Side = "Left" })
+local General = EspPage:Card({ Title = "ESP", Icon = "radar", Side = "Left" })
 General:Toggle({ Title = "ESP enabled", Desc = "Info over every player", Flag = "esp_enabled", Default = true, Bindable = true,
     Callback = function(on)
         settings.ESP_Enabled = on
@@ -1581,7 +1581,7 @@ EspTabs.Performance:Toggle({ Title = "Distance throttle", Desc = "Far ones updat
 EspTabs.Performance:Toggle({ Title = "Offscreen sleep", Desc = "Pauses when they're off screen", Flag = "esp_sleep", Default = false, Callback = set("OffscreenSleep") })
 
 -- player info, health and mode: what the overhead panel shows (drawn by the ESP module)
-local ElementTabs = EspPage:Card({ Title = "Elements", Icon = "layers", Side = "Left" }):Tabs({ "Text", "Health", "Mode" })
+local ElementTabs = EspPage:Card({ Title = "Elements", Icon = "flame", Side = "Left" }):Tabs({ "Text", "Health", "Mode" })
 do
 local InfoCard = ElementTabs.Text
 InfoCard:Toggle({ Title = "Name", Desc = "Their display name", Flag = "esp_name", Default = true, Callback = set("Name") })
@@ -1599,7 +1599,7 @@ end
 -- The overhead panel exactly as the in-game BillboardGui shows it (esp.BuildPanel / UpdatePanel), on a soft blurred
 -- colour background; no character. Values are your real ones (Humanoid health, combat.mode, your dodge cooldown) and
 -- follow the settings at once. Drawn in the menu, so this part is GUI.
-local PreviewCard = EspPage:Card({ Title = "Preview", Icon = "scan-eye", Side = "Right" })
+local PreviewCard = EspPage:Card({ Title = "Preview", Icon = "image", Side = "Right" })
 EspKit.Preview(PreviewCard, { Settings = settings, Renderer = esp, Read = function()
     local char = character()
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -3431,7 +3431,7 @@ do
 
 	-- Combat › Defense: disable in combat, immortal, unbreakable blocks (Auto Perfect Block is added below them, in
 	-- Mechanics); Player › General keeps the kill aura, display rank and anti-AFK
-	local Game = pages.Defense:Card({ Title = "Defense", Icon = "shield", Side = "Left" })
+	local Game = pages.Defense:Card({ Title = "Defense", Icon = "shield-half", Side = "Left" })
 	pages.DefenseCard = Game
 	local PlayerCard = playerTab:Card({ Title = "Player", Icon = "user", Side = "Left" })
 	Game:Toggle({ Title = "Disable in combat", Desc = "Lets u tp / leave mid fight", Flag = "sh_nocombat", Default = false, Callback = function(v) shindo.NoCombat = v end })
@@ -3634,7 +3634,7 @@ do
 	--   Spots:  what the map itself has right now: duel pads, the wanted board, spawn points
 	local here = teleportData[game.PlaceId] or {}
 	local function myPosition() local r = rootPart() return r and r.Position end
-	local Locations = teleportsPage:Card({ Title = "Locations", Icon = "map-pin", Wide = true })
+	local Locations = teleportsPage:Card({ Title = "Locations", Icon = "map", Wide = true })
 	local tpTabs = Locations:Tabs({ "Places", "NPCs", "Spots" })
 
 	local places = {}
@@ -4654,7 +4654,7 @@ do
 	pages.DefenseCard:Toggle({ Title = "Auto Perfect Block", Desc = "Blocks big hits (200K+) by itself", Flag = "mc_perfectblock", Default = false,
 		Callback = function(v) mech.PerfectBlock = v end })
 
-	local resetCard = pages.Defense:Card({ Title = "Auto reset", Icon = "heart-pulse", Side = "Right" })
+	local resetCard = pages.Defense:Card({ Title = "Auto reset", Icon = "heart", Side = "Right" })
 	resetCard:Toggle({ Title = "Auto reset at low HP", Desc = "Resets at da hp u pick", Flag = "mc_lowhp", Default = false, Callback = function(v) mech.LowHP = v end })
 	resetCard:Slider({ Title = "Health threshold", Flag = "mc_lowhpat", Min = 1, Max = 99, Default = 10, Suffix = "%",
 		DependsOn = { Flag = "mc_lowhp", Reason = "" }, Callback = function(v) mech.LowHPAt = v end })
