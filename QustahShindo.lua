@@ -1581,7 +1581,7 @@ EspTabs.Performance:Toggle({ Title = "Distance throttle", Desc = "Far ones updat
 EspTabs.Performance:Toggle({ Title = "Offscreen sleep", Desc = "Pauses when they're off screen", Flag = "esp_sleep", Default = false, Callback = set("OffscreenSleep") })
 
 -- player info, health and mode: what the overhead panel shows (drawn by the ESP module)
-local ElementTabs = EspPage:Card({ Title = "Elements", Icon = "flame", Side = "Left" }):Tabs({ "Text", "Health", "Mode" })
+local ElementTabs = EspPage:Card({ Title = "Overhead", Icon = "flame", Side = "Left" }):Tabs({ "Text", "Health", "Mode" })
 do
 local InfoCard = ElementTabs.Text
 InfoCard:Toggle({ Title = "Name", Desc = "Their display name", Flag = "esp_name", Default = true, Callback = set("Name") })
