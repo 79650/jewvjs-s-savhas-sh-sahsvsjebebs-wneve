@@ -3372,7 +3372,7 @@ end
 -- tab (Passed). Names come from REALNAME (of the code, or of it without its BOSSDROP / unlock part), and "have it"
 -- from statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without its BOSSDROP / unlock
 -- part). One wide card: Timed / Passed / Boss drops as tables (a dot per row: green out now, orange within 5 minutes,
--- grey later) and Settings: the game's clock, how many u own, the switches, "My time" (the times in the PC's own
+-- grey later; red in Passed) and Settings: the game's clock, how many u own, the switches, "My time" (the times in the PC's own
 -- clock, worked out from how far each one is from the game's clock), the rarity / map filters (timed scrolls only),
 -- the category filter (the menu's sections), the "!" with what a move needs (alljutsu.<code>.stats / Story), and the
 -- scroll snipe (its loop sits with the Shindo farm code below).
@@ -3696,7 +3696,7 @@ do
 		end))
 		passedList:SetItems(rows(passed, function(e)
 			local spawn, despawn = timesOf(e)
-			return { nameOf(e.code), e.place, spawn, despawn, e.rarity and ("1/" .. e.rarity) or "?", Dot = "muted", Info = requirementsOf(e.code), Code = e.code }
+			return { nameOf(e.code), e.place, spawn, despawn, e.rarity and ("1/" .. e.rarity) or "?", Dot = "danger", Info = requirementsOf(e.code), Code = e.code }
 		end))
 		dropList:SetItems(rows(drops, function(e) return { nameOf(e.code), bossOf(e), e.chance, Info = requirementsOf(e.code), Code = e.code } end))
 	end
