@@ -441,15 +441,22 @@ end)
 local step = { Mode = "Camera", Distance = 20 }
 local Flash = movePage:Card({ Title = "Flashstep", Icon = "zap", Desc = "Steps u towards ur aim or da nearest player" })
 local stepStatus = Flash:Label({ Text = "", Dot = "success", AutoHide = true })
-local function flashstep()
+local function flashstep(forced) -- forced: a player to step to (the auto step), whatever the mode
     local char = character()
     local root, combat = rootOf(char), combatOf(char)
     local camera = workspace.CurrentCamera
     if not (root and camera) then return end
-    local direction, reach = nil, step.Distance
-    if step.Mode == "Nearest" then
-        local target, distance = nearestPlayer(150)
-        local targetRoot = target and rootOf(target.Character)
+    -- (the auto step goes all the way to them: it only fires inside its own trigger distance)
+    local direction, reach = nil, forced and math.huge or step.Distance
+    if forced or step.Mode == "Nearest" then
+        local target, distance = forced, nil
+        if forced then
+            local forcedRoot = rootOf(forced.Character)
+            distance = forcedRoot and (forcedRoot.Position - root.Position).Magnitude
+        else
+            target, distance = nearestPlayer(150)
+        end
+        local targetRoot = target and distance and rootOf(target.Character)
         if not targetRoot then
             stepStatus:Set("No player near")
             stepStatus:SetDot("warning")
@@ -502,7 +509,87 @@ Flash:Slider({
         step.Distance = v
     end,
 })
-Flash:Keybind({ Title = "Step key", Flag = "lab_stepkey", Default = Enum.KeyCode.Z, Pressed = flashstep })
+Flash:Keybind({
+    Title = "Step key",
+    Flag = "lab_stepkey",
+    Default = Enum.KeyCode.Z,
+    Pressed = function()
+        flashstep()
+    end,
+})
+
+-- Auto step: when a player comes within the trigger distance, step to them on ur own (once per approach: they have
+-- to leave the circle before it fires for them again), no more often than the wait
+local auto = { On = false, Trigger = 20, Wait = 1, last = 0, inside = {} }
+Flash:Divider()
+Flash:Toggle({
+    Title = "Auto step",
+    Desc = "Steps to a player once they get this close",
+    Flag = "lab_autostep",
+    Default = false,
+    Callback = function(on)
+        auto.On = on
+        auto.inside = {}
+    end,
+})
+Flash:Slider({
+    Title = "When closer than",
+    Flag = "lab_autotrigger",
+    Min = 5,
+    Max = 60,
+    Default = auto.Trigger,
+    Step = 1,
+    Suffix = " studs",
+    DependsOn = { Flag = "lab_autostep", Reason = "" },
+    Callback = function(v)
+        auto.Trigger = v
+    end,
+})
+Flash:Slider({
+    Title = "Wait between steps",
+    Flag = "lab_autowait",
+    Min = 0,
+    Max = 5,
+    Default = auto.Wait,
+    Step = 0.1,
+    Suffix = " s",
+    DependsOn = { Flag = "lab_autostep", Reason = "" },
+    Callback = function(v)
+        auto.Wait = v
+    end,
+})
+connect(RunService.Heartbeat, function()
+    if not (running and auto.On) then return end
+    local root = rootOf(character())
+    if not root then return end
+    local closest, closestDistance = nil, math.huge
+    local now = {}
+    for _, other in ipairs(Players:GetPlayers()) do
+        local otherRoot = other ~= player and rootOf(other.Character)
+        local hum = otherRoot and humanoidOf(other.Character)
+        if hum and hum.Health > 0 then
+            local distance = (otherRoot.Position - root.Position).Magnitude
+            if distance <= auto.Trigger then
+                now[other] = true
+                -- (already next to them: nothing to step)
+                if not auto.inside[other] and distance > 5 and distance < closestDistance then
+                    closest, closestDistance = other, distance
+                end
+            end
+        end
+    end
+    if closest and os.clock() - auto.last >= auto.Wait then
+        auto.last = os.clock()
+        now[closest] = true
+        auto.inside = now
+        flashstep(closest)
+        return
+    end
+    -- players still in the circle keep their mark; the one waiting on the cooldown is not marked yet
+    for other in pairs(auto.inside) do
+        if not now[other] then auto.inside[other] = nil end
+    end
+end)
 
 ----- Combat › Heavy: the equipped swords' heavy attack. Cost is the module's "stamina" value, paid from
 -- combat.stamina2; the damage is the multiplier on ur mastery stat (the game adds bonuses on top, so it is rough).
