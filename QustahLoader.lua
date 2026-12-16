@@ -4,8 +4,10 @@
 -- Games: by universe (game.GameId, the same for every place of a game) or, when only that is known, by place id.
 
 local repo = "https://raw.githubusercontent.com/79650/jewvjs-s-savhas-sh-sahsvsjebebs-wneve/refs/heads/main/"
+-- (first match wins: Target Assist's own place comes before the Epic Minigames entry)
 local games = {
 	{ Name = "Shindo Life", GameIds = { 1511883870 }, Script = "QustahShindo.lua" },
+	{ Name = "Target Assist", PlaceIds = { 12946369250 }, GameIds = { 12946369250 }, Script = "QustahTargetAssist.lua" },
 	{ Name = "Epic Minigames", PlaceIds = { 277751860 }, Script = "QustahMinigames.lua" },
 }
 
