@@ -791,6 +791,7 @@ end
 local pages = {
 	Aim = Tabs.Combat:Page("Aim", { Compact = true }),
 	Defense = Tabs.Combat:Page("Defense", { Compact = true }),
+	Styles = Tabs.Combat:Page("Styles", { Compact = true }),
 	-- Server tab: Servers (browser, options, job id) and Teleports (places, NPCs, spots)
 	Servers = Tabs.Server:Page("Servers", { Compact = true }),
 }
@@ -1577,6 +1578,227 @@ FovStyle:Toggle({ Title = "Target line", Desc = "A line from da FOV to ur target
 
 end
 
+----- Combat: Style switch -----
+do
+local Styles = pages.Styles
+local Card = Styles:Card({ Title = "Style switch", Dot = true, Desc = "Cycles your fighting styles and clears their local effects" })
+
+local state = { on = false, speed = 4, index = 0, final = nil, picked = { "airbending", "puppetart" } }
+local switches, removed, budget, tickAcc = 0, 0, 0, 0
+local FINAL_STYLE = "lightjokeifist"
+local charConns = {}
+
+local function stylesFolder()
+	local all = ReplicatedStorage:FindFirstChild("alljutsu")
+	return all and all:FindFirstChild("FIGHTINGSTYLES")
+end
+local function styleNames()
+	local names, folder = {}, stylesFolder()
+	if folder then for _, s in ipairs(folder:GetChildren()) do names[#names + 1] = s.Name end end
+	table.sort(names)
+	if #names == 0 then names = { "airbending", "puppetart" } end
+	return names
+end
+local function selectStyle(name)
+	local remote = LocalPlayer:FindFirstChild("startevent")
+	local style = stylesFolder() and stylesFolder():FindFirstChild(name)
+	if not remote or not style then return false end
+	return (pcall(remote.FireServer, remote, "selectmartialstyle", style))
+end
+local function removeOwn(obj)
+	if not state.on or not obj or not obj.Parent then return end
+	local char = LocalPlayer.Character
+	if not char then return end
+	local parent, name = obj.Parent, obj.Name:lower()
+	local hit = (parent == char and name == "airbendstaff" and obj:IsA("Model"))
+		or (parent == char and name == "windstaff" and obj:IsA("BasePart"))
+		or (obj:IsA("Attachment") and parent and parent.Parent == char
+			and ((parent.Name == "HumanoidRootPart" and name == "puppetcontrol")
+			  or ((parent.Name == "Left Arm" or parent.Name == "Right Arm") and name == "puppet")))
+	if hit and pcall(function() obj:Destroy() end) then removed = removed + 1 end
+end
+local function isStyleNotice(text)
+	if type(text) ~= "string" then return false end
+	return text:gsub("<[^>]+>", ""):lower():match("^%s*equipped%s+.+%s+fighting%s+style%.?%s*$") ~= nil
+end
+local function clearNotice(obj)
+	if not state.on or not obj or not obj.Parent then return end
+	if obj:IsA("StringValue") and isStyleNotice(obj.Value) and pcall(function() obj:Destroy() end) then removed = removed + 1 end
+end
+local function sweep()
+	if not state.on then return end
+	local char = LocalPlayer.Character
+	if char then
+		for _, o in ipairs(char:GetChildren()) do
+			removeOwn(o)
+			if o.Name == "HumanoidRootPart" or o.Name == "Left Arm" or o.Name == "Right Arm" then
+				for _, c in ipairs(o:GetChildren()) do removeOwn(c) end
+			end
+		end
+	end
+	local noti = LocalPlayer:FindFirstChild("noti")
+	if noti then for _, o in ipairs(noti:GetChildren()) do clearNotice(o) end end
+end
+local function disc()
+	for _, c in pairs(charConns) do pcall(function() c:Disconnect() end) end
+	table.clear(charConns)
+end
+local function watchChar(char)
+	disc()
+	if not char or not state.on then return end
+	charConns[#charConns + 1] = char.DescendantAdded:Connect(function(o) removeOwn(o) end)
+	sweep()
+end
+
+local status = Card:Info({ Title = "State", Value = "Idle" })
+Card:Toggle({ Title = "Enabled", PillTitle = "Style switch", Flag = "styleswitch_on", Default = false, Bindable = true,
+	Callback = function(on)
+		local was = state.on
+		state.on = on == true
+		if was == state.on then return end
+		state.index, budget = 0, 0
+		if state.on then
+			watchChar(LocalPlayer.Character)
+		else
+			selectStyle(state.final or FINAL_STYLE)
+			sweep()
+			disc()
+		end
+	end })
+Card:Slider({ Title = "Speed", Flag = "styleswitch_speed", Reset = false, Min = 1, Max = 100, Step = 1, Default = 4, Suffix = " /s",
+	Callback = function(v) state.speed = math.clamp(tonumber(v) or 4, 1, 100) end })
+local picker = Card:Dropdown({ Title = "Styles", Flag = "styleswitch_styles", Multi = true, Items = styleNames(), Default = state.picked,
+	Callback = function(list) if type(list) == "table" then state.picked = list; state.index = 0 end end })
+Card:Dropdown({ Title = "Final style", Desc = "Style to settle on when disabled", Flag = "styleswitch_final", Items = styleNames(),
+	Callback = function(v) state.final = type(v) == "string" and v or nil end })
+Card:Button({ Title = "Refresh list", Callback = function() picker:Refresh(styleNames()) end })
+
+local Now = Styles:Card({ Title = "Now", Side = "Right", Dot = true })
+local lastInfo = Now:Info({ Title = "Last requested style", Value = "-" })
+local countInfo = Now:Info({ Title = "Switches", Value = "0" })
+local removedInfo = Now:Info({ Title = "Removed", Value = "0" })
+
+local shownState, shownCount, shownRemoved, shownName
+local function show(text, role)
+	if shownState ~= text then status:Set(text); if status.SetColor then status:SetColor(role) end shownState = text end
+end
+hubConnect(LocalPlayer.CharacterAdded, watchChar)
+hubConnect(LocalPlayer.DescendantAdded, function(o) if state.on and o:IsA("StringValue") then clearNotice(o) end end)
+hub.Cleanup[#hub.Cleanup + 1] = function() state.on = false; disc() end
+
+hubConnect(RunService.Heartbeat, function(dt)
+	if state.on then
+		tickAcc = tickAcc + dt
+		if tickAcc >= 0.25 then tickAcc = 0; sweep() end
+		local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		if not hum or hum.Health <= 0 then return show("Waiting for the character", "warning") end
+		if #state.picked < 2 then return show("Pick at least two styles", "warning") end
+		if not LocalPlayer:FindFirstChild("startevent") or not stylesFolder() then return show("Remote or style folder not found", "danger") end
+		budget = math.min(budget + dt * state.speed, math.max(1, state.speed / 4))
+		while budget >= 1 do
+			budget = budget - 1
+			state.index = state.index % #state.picked + 1
+			local name = state.picked[state.index]
+			if not selectStyle(name) then budget = 0; return show("Style not found: " .. tostring(name), "danger") end
+			switches = switches + 1
+			if shownName ~= name then lastInfo:Set(name); shownName = name end
+		end
+		show(("Switching (%d styles, %d /s)"):format(#state.picked, state.speed), "success")
+	else
+		show("Idle", "muted")
+	end
+	if shownCount ~= switches then countInfo:Set(tostring(switches)); shownCount = switches end
+	if shownRemoved ~= removed then removedInfo:Set(tostring(removed)); shownRemoved = removed end
+end)
+end
+
+----- Combat: Anti lag (Styles) -----
+do
+local Styles = pages.Styles
+	-- Anti lag: another player switching fighting styles over and over floods everyone with puppet art / air staff
+	-- models. Their models are counted as they appear (the puppet in projectileparent.<name>mouse, the air staff on
+	-- the character); 3 within 2 s marks that player for 3 s (kept while they go on), and while marked their style
+	-- models are removed on this screen only. Normal use (one switch now and then) is never touched.
+	local antiLag = { On = false, records = {}, removed = 0 }
+	local spamWindow, spamCount, spamHold = 2, 3, 3
+	local blockedRow
+	-- the player a style model belongs to, and whether it is one of the counted (first) models
+	local function styleOwner(obj)
+		local parent = obj.Parent
+		if not parent then return nil end
+		local name = obj.Name:lower()
+		local owner, counted
+		if name == "puppetart" and obj:IsA("Model") then
+			local pp = workspace:FindFirstChild("projectileparent")
+			if pp and parent.Parent == pp and parent.Name:sub(-5) == "mouse" then
+				owner, counted = Players:FindFirstChild(parent.Name:sub(1, -6)), true
+			end
+		elseif (name == "airbendstaff" and obj:IsA("Model")) or (name == "windstaff" and obj:IsA("BasePart")) then
+			owner, counted = Players:GetPlayerFromCharacter(parent), name == "airbendstaff"
+		elseif obj:IsA("Attachment") and ((name == "puppetcontrol" and parent.Name == "HumanoidRootPart")
+			or (name == "puppet" and (parent.Name == "Left Arm" or parent.Name == "Right Arm"))) then
+			owner = parent.Parent and Players:GetPlayerFromCharacter(parent.Parent)
+		end
+		if owner and owner ~= LocalPlayer then return owner, counted end
+		return nil
+	end
+	local function dropStyleModel(obj, owner)
+		if obj.Parent and styleOwner(obj) == owner and pcall(function() obj:Destroy() end) then antiLag.removed = antiLag.removed + 1 end
+	end
+	local function sweepOwner(owner)
+		local char = owner.Character
+		for _, obj in ipairs(char and char:GetChildren() or {}) do
+			if obj.Name == "HumanoidRootPart" or obj.Name == "Left Arm" or obj.Name == "Right Arm" then
+				for _, child in ipairs(obj:GetChildren()) do dropStyleModel(child, owner) end
+			else
+				dropStyleModel(obj, owner)
+			end
+		end
+		local pp = workspace:FindFirstChild("projectileparent")
+		local mouse = pp and pp:FindFirstChild(owner.Name .. "mouse")
+		for _, obj in ipairs(mouse and mouse:GetChildren() or {}) do dropStyleModel(obj, owner) end
+	end
+	local watchedNames = { puppetart = true, airbendstaff = true, windstaff = true, puppetcontrol = true, puppet = true }
+	hubConnect(workspace.DescendantAdded, function(obj)
+		if not antiLag.On or not watchedNames[obj.Name:lower()] then return end
+		local owner, counted = styleOwner(obj)
+		if not owner then return end
+		local now = os.clock()
+		local record = antiLag.records[owner]
+		if counted then
+			record = record or { times = {}, untilTime = 0 }
+			antiLag.records[owner] = record
+			local times = record.times
+			while times[1] and now - times[1] > spamWindow do table.remove(times, 1) end
+			times[#times + 1] = now
+			if #times >= spamCount then
+				local fresh = now >= record.untilTime
+				record.untilTime = now + spamHold
+				if fresh then sweepOwner(owner) end
+			end
+		end
+		if record and now < record.untilTime then dropStyleModel(obj, owner) end
+	end)
+	hubConnect(Players.PlayerRemoving, function(owner) antiLag.records[owner] = nil end)
+	local AntiCard = Styles:Card({ Title = "Anti lag", Icon = "shield-half", Side = "Right" })
+	AntiCard:Toggle({ Title = "Anti lag", Desc = "Clears style spam (puppet art, air staff) from others", Flag = "sh_antilag", Default = false,
+		Callback = function(v) antiLag.On = v table.clear(antiLag.records) end })
+	blockedRow = AntiCard:Info({ Title = "Lag blocked", Value = "-" })
+	loop("Anti lag", 0.25, function()
+		if not antiLag.On then return end
+		local now, active = os.clock(), 0
+		for owner, record in pairs(antiLag.records) do
+			if now < record.untilTime then
+				active = active + 1
+				sweepOwner(owner)                                    -- (a model can arrive in pieces)
+			elseif not record.times[#record.times] or now - record.times[#record.times] > spamHold then
+				antiLag.records[owner] = nil
+			end
+		end
+		blockedRow:Set(active > 0 and ("Now: " .. active .. " · " .. antiLag.removed .. " removed") or (antiLag.removed > 0 and (antiLag.removed .. " removed") or "-"))
+	end)
+end
+
 ----- Visuals -----
 do
 local Visuals = Tabs.Visuals
@@ -1638,7 +1860,6 @@ ModeCard:Toggle({ Title = "Mode bar", Desc = "Their mode as a bar", Flag = "esp_
 ModeCard:Toggle({ Title = "Mode text", Desc = "Mode as numbers", Flag = "esp_mtext", Default = false, DependsOn = { Flag = "esp_mbar", Reason = "" }, Callback = set("ModeText") })
 ModeCard:Slider({ Title = "Mode bar segments", Flag = "esp_mseg", Min = 1, Max = 10, Default = 1, DependsOn = { Flag = "esp_mbar", Reason = "" }, Callback = set("ModeSegments") })
 
-
 -- Target Pins: pinned players ignore the range and the nearest-players limit
 local PinsCard = EspPage:Card({ Title = "Target pins", Icon = "pin", Wide = "Bottom", Desc = "Pinned ppl ignore range nd da limit" })
 PinsCard:PlayerList({ Flag = "esp_pins", Multi = true, Height = 120, Callback = function(ids)
@@ -1660,7 +1881,6 @@ ChamsTabs.Fill:Segment({ Title = "Color by", Flag = "esp_chamsby", Items = { "Cu
     DependsOn = { Flag = "esp_chams", Reason = "" }, Callback = set("ChamsBy") })
 ChamsTabs.Fill:ColorPicker({ Title = "Fill color", Flag = "esp_chamscolor", Default = black, DependsOn = { Flag = "esp_chams", Reason = "" }, Callback = set("ChamsColor") })
 ChamsTabs.Outline:ColorPicker({ Title = "Outline color", Flag = "esp_chamsout", Default = white, DependsOn = { Flag = "esp_chams", Reason = "" }, Callback = set("ChamsOutline") })
-
 
 local function clampOpacity(v) return math.clamp(tonumber(v) or 100, 10, 100) / 100 end   -- percent → 0.1 .. 1
 -- Bar colours, styles and opacity: set from the capsules on the ESP preview. They have no row of their own in the
@@ -2238,7 +2458,6 @@ JobCard:ActionInput({ Placeholder = "Job ID", Button = "Join",
     Validate = function(text) if text == "" then return nil end return #text >= 30, #text >= 30 and "Looks valid" or "Job ID is too short" end,
     Callback = function(jobId) TeleportService:TeleportToPlaceInstance(game.PlaceId, jobId, LocalPlayer) end })
 
-
 ----- Settings + startup -----
 Window:SetModule("ESP", EspKit.Missing and "Unavailable" or (settings.ESP_Enabled and "On" or "Off"), nil, { Tab = "Visuals" })
 Window:SetModule("Silent Aim", CanHook and "Off" or "Limited", not CanHook and "no hook" or nil, { Tab = "Combat" })
@@ -2289,7 +2508,6 @@ hubConnect(RunService.RenderStepped, function()
         if hum and Camera.CameraSubject ~= hum then Camera.CameraSubject = hum end
     end
 end)
-
 
 ----- Unload -----
 env.QustahShindoCore = {
@@ -4009,87 +4227,6 @@ do
 		end
 	end)
 
-	-- Anti lag: another player switching fighting styles over and over floods everyone with puppet art / air staff
-	-- models. Their models are counted as they appear (the puppet in projectileparent.<name>mouse, the air staff on
-	-- the character); 3 within 2 s marks that player for 3 s (kept while they go on), and while marked their style
-	-- models are removed on this screen only. Normal use (one switch now and then) is never touched.
-	local antiLag = { On = false, records = {}, removed = 0 }
-	local spamWindow, spamCount, spamHold = 2, 3, 3
-	local blockedRow
-	-- the player a style model belongs to, and whether it is one of the counted (first) models
-	local function styleOwner(obj)
-		local parent = obj.Parent
-		if not parent then return nil end
-		local name = obj.Name:lower()
-		local owner, counted
-		if name == "puppetart" and obj:IsA("Model") then
-			local pp = workspace:FindFirstChild("projectileparent")
-			if pp and parent.Parent == pp and parent.Name:sub(-5) == "mouse" then
-				owner, counted = Players:FindFirstChild(parent.Name:sub(1, -6)), true
-			end
-		elseif (name == "airbendstaff" and obj:IsA("Model")) or (name == "windstaff" and obj:IsA("BasePart")) then
-			owner, counted = Players:GetPlayerFromCharacter(parent), name == "airbendstaff"
-		elseif obj:IsA("Attachment") and ((name == "puppetcontrol" and parent.Name == "HumanoidRootPart")
-			or (name == "puppet" and (parent.Name == "Left Arm" or parent.Name == "Right Arm"))) then
-			owner = parent.Parent and Players:GetPlayerFromCharacter(parent.Parent)
-		end
-		if owner and owner ~= LocalPlayer then return owner, counted end
-		return nil
-	end
-	local function dropStyleModel(obj, owner)
-		if obj.Parent and styleOwner(obj) == owner and pcall(function() obj:Destroy() end) then antiLag.removed = antiLag.removed + 1 end
-	end
-	local function sweepOwner(owner)
-		local char = owner.Character
-		for _, obj in ipairs(char and char:GetChildren() or {}) do
-			if obj.Name == "HumanoidRootPart" or obj.Name == "Left Arm" or obj.Name == "Right Arm" then
-				for _, child in ipairs(obj:GetChildren()) do dropStyleModel(child, owner) end
-			else
-				dropStyleModel(obj, owner)
-			end
-		end
-		local pp = workspace:FindFirstChild("projectileparent")
-		local mouse = pp and pp:FindFirstChild(owner.Name .. "mouse")
-		for _, obj in ipairs(mouse and mouse:GetChildren() or {}) do dropStyleModel(obj, owner) end
-	end
-	local watchedNames = { puppetart = true, airbendstaff = true, windstaff = true, puppetcontrol = true, puppet = true }
-	hubConnect(workspace.DescendantAdded, function(obj)
-		if not antiLag.On or not watchedNames[obj.Name:lower()] then return end
-		local owner, counted = styleOwner(obj)
-		if not owner then return end
-		local now = os.clock()
-		local record = antiLag.records[owner]
-		if counted then
-			record = record or { times = {}, untilTime = 0 }
-			antiLag.records[owner] = record
-			local times = record.times
-			while times[1] and now - times[1] > spamWindow do table.remove(times, 1) end
-			times[#times + 1] = now
-			if #times >= spamCount then
-				local fresh = now >= record.untilTime
-				record.untilTime = now + spamHold
-				if fresh then sweepOwner(owner) end
-			end
-		end
-		if record and now < record.untilTime then dropStyleModel(obj, owner) end
-	end)
-	hubConnect(Players.PlayerRemoving, function(owner) antiLag.records[owner] = nil end)
-	Game:Toggle({ Title = "Anti lag", Desc = "Clears style spam (puppet art, air staff) from others", Flag = "sh_antilag", Default = false,
-		Callback = function(v) antiLag.On = v table.clear(antiLag.records) end })
-	blockedRow = Game:Info({ Title = "Lag blocked", Value = "-" })
-	loop("Anti lag", 0.25, function()
-		if not antiLag.On then return end
-		local now, active = os.clock(), 0
-		for owner, record in pairs(antiLag.records) do
-			if now < record.untilTime then
-				active = active + 1
-				sweepOwner(owner)                                    -- (a model can arrive in pieces)
-			elseif not record.times[#record.times] or now - record.times[#record.times] > spamHold then
-				antiLag.records[owner] = nil
-			end
-		end
-		blockedRow:Set(active > 0 and ("Now: " .. active .. " · " .. antiLag.removed .. " removed") or (antiLag.removed > 0 and (antiLag.removed .. " removed") or "-"))
-	end)
 	hubConnect(LocalPlayer.CharacterAdded, function(c)
 		if not shindo.Unbreak then return end
 		task.wait(2.5)
@@ -4860,7 +4997,6 @@ function refreshCurrent()
 end
 refreshCurrent()
 
-
 ----- Loadout › RC Shop: the same picker for the shop slots -----
 local Shop = Tabs.Loadout:Page("RC Shop", { Compact = true })
 if placeType == "menu" then Shop:SetHidden(true) end           -- (menu: Loadout shows Changer and Movesets only)
@@ -5256,7 +5392,6 @@ do
 		local remote = combatFolder and combatFolder:FindFirstChild("update")
 		return remote and remote:IsA("RemoteEvent") and remote or nil
 	end
-
 
 	----- Anti FreeFall / Anti Mode Fly / Anti Wall Walk -----
 	-- The game runs these from PlayerGui.Passive; switching one on disables that script (and keeps it disabled when the
