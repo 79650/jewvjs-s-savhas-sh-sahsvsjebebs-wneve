@@ -1,10 +1,12 @@
 -- Qustāh · Lab
--- A test window for a feature that may go into the Shindo hub later: the game's flashstep aimed where the camera
--- looks or at the nearest player, by key or on its own when a player comes close.
+-- A test window for features that may go into the Shindo hub later: the game's flashstep aimed where the camera
+-- looks, at the nearest player or the way u walk (by key or on its own when a player comes close), and a puppet
+-- jump that works from the first jump in the air and through the game's locks.
 -- Keypad 9 shows / hides the window. Running it again replaces the old one.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 
 -- a second run replaces the first one
@@ -109,6 +111,7 @@ env.QustahLab = Window
 
 local tab = Window:Tab({ Title = "Lab" })
 local movePage = tab:Page("Flashstep", { Compact = true })
+local puppetPage = tab:Page("Puppet jump", { Compact = true })
 
 ----- Movement › Flashstep: the game's flashstep (a short step plus combat.update "flashstep" for the effect),
 -- towards where the camera looks, the nearest player, or the way u walk (WASD; where u face when standing still).
@@ -268,6 +271,208 @@ connect(RunService.Heartbeat, function()
     for other in pairs(auto.inside) do
         if not now[other] then auto.inside[other] = nil end
     end
+end)
+
+----- Puppet jump: the puppet race's air jumps. The game's own (StarterCharacterScripts.Animate): a couple of them,
+-- only while moving, nd none while u are hit ("attacked"), landing, in a slice / heavy (canrunfromslice), canrun,
+-- disabled, ragdolled, PlatformStand or wall walking. This one counts its own jumps from the first one in the air,
+-- jumps straight up when u stand still, nd can go through those locks. It still needs the puppet race.
+local pj =
+    { On = false, Count = 5, Speed = 120, Gap = 0.25, IgnoreLocks = true, used = 0, last = -math.huge, gameJumps = 0 }
+local puppetIds = { front = "13193731783", right = "13193698000", left = "13193705218", back = "13193769102" }
+local jumpAnimationId = "9126997146"
+local Puppet = puppetPage:Card({ Title = "Puppet jump", Icon = "rabbit", Desc = "Air jumps for da puppet race" })
+local pjStatus = Puppet:Label({ Text = "", Dot = "warning", AutoHide = true })
+Puppet:Toggle({
+    Title = "Enabled",
+    Desc = "Turn off da hub's Puppet jump while testin this",
+    Flag = "lab_puppet",
+    Default = false,
+    Callback = function(on)
+        pj.On = on
+    end,
+})
+Puppet:Toggle({
+    Title = "Through stuns",
+    Desc = "Also when hit, landin, in a heavy, disabled or ragdolled",
+    Flag = "lab_puppetlocks",
+    Default = pj.IgnoreLocks,
+    Callback = function(on)
+        pj.IgnoreLocks = on
+    end,
+})
+Puppet:Stepper({
+    Title = "Jumps in da air",
+    Flag = "lab_puppetcount",
+    Min = 1,
+    Max = 15,
+    Default = pj.Count,
+    Callback = function(v)
+        pj.Count = v
+    end,
+})
+Puppet:Slider({
+    Title = "Speed",
+    Flag = "lab_puppetspeed",
+    Min = 40,
+    Max = 400,
+    Default = pj.Speed,
+    Step = 10,
+    Callback = function(v)
+        pj.Speed = v
+    end,
+})
+Puppet:Slider({
+    Title = "Gap",
+    Desc = "Shortest time between two jumps",
+    Flag = "lab_puppetgap",
+    Min = 0.05,
+    Max = 1,
+    Default = pj.Gap,
+    Step = 0.05,
+    Suffix = " s",
+    Callback = function(v)
+        pj.Gap = v
+    end,
+})
+
+local function isPuppet()
+    local s = player:FindFirstChild("statz")
+    local race = s and s:FindFirstChild("race")
+    return (race and race.Value == "puppet") or workspace:FindFirstChild("EggEvent") ~= nil
+end
+-- what makes the game refuse its own puppet jump
+local function gameLocked(char, hum)
+    if hum.PlatformStand then return true end
+    local c = combatOf(char)
+    if not c then return true end
+    if c:FindFirstChild("attacked") or c:FindFirstChild("landed") then return true end
+    for _, name in ipairs({ "wallwalk", "ragdoll", "disable", "canrun", "canrunfromslice" }) do
+        local v = c:FindFirstChild(name)
+        if v and v.Value then return true end
+    end
+    return false
+end
+-- what no jump can get past: dead, held in place, flying, or not in the air
+local function canJump(char, hum, root)
+    if hum.Health <= 0 or root.Anchored or char:FindFirstChild("stayonground") then return false end
+    local fake = char:FindFirstChild("fakehealth")
+    if fake and tonumber(fake.Value) and fake.Value <= 0 then return false end
+    if root:FindFirstChild("flyattachment") or root:FindFirstChild("stick") then return false end
+    return hum.FloorMaterial == Enum.Material.Air
+end
+-- the way u walk (flat) nd which of the game's four puppet dash animations fits it, seen from the camera
+local function jumpDirection(hum)
+    local move = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
+    if move.Magnitude < 0.01 then return nil, nil end
+    move = move.Unit
+    local camera = workspace.CurrentCamera
+    if not camera then return move, "front" end
+    local forward = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
+    local right = Vector3.new(camera.CFrame.RightVector.X, 0, camera.CFrame.RightVector.Z)
+    if forward.Magnitude < 0.01 or right.Magnitude < 0.01 then return move, "front" end
+    local f, r = move:Dot(forward.Unit), move:Dot(right.Unit)
+    if math.abs(f) >= math.abs(r) then return move, f >= 0 and "front" or "back" end
+    return move, r > 0 and "right" or "left"
+end
+local loadedTracks = setmetatable({}, { __mode = "k" }) -- [animator] = { [id] = track }
+local function playAnimation(animator, id, priority)
+    local cache = loadedTracks[animator]
+    if not cache then
+        cache = {}
+        loadedTracks[animator] = cache
+    end
+    local track = cache[id]
+    if not track then
+        local animation = Instance.new("Animation")
+        animation.AnimationId = "rbxassetid://" .. id
+        local ok, value = pcall(function()
+            return animator:LoadAnimation(animation)
+        end)
+        animation:Destroy()
+        if not ok then return end
+        track = value
+        cache[id] = track
+    end
+    track.Priority = priority
+    track:Play()
+end
+local function puppetJump(char, hum, root)
+    local move, dir = jumpDirection(hum)
+    pj.used = pj.used + 1
+    pj.last = os.clock()
+    -- like the game: 1.5x jump power for the jump, put back on landing
+    pj.baseJump = pj.baseJump or hum.JumpPower
+    hum.JumpPower = pj.baseJump * 1.5
+    hum:ChangeState(Enum.HumanoidStateType.Jumping)
+    local v = root.AssemblyLinearVelocity
+    local up = math.max(v.Y, pj.baseJump * 1.5)
+    if move then
+        root.AssemblyLinearVelocity = Vector3.new(move.X * pj.Speed, up, move.Z * pj.Speed)
+    else
+        root.AssemblyLinearVelocity = Vector3.new(v.X, up, v.Z)
+    end
+    local combat = combatOf(char)
+    local update = combat and combat:FindFirstChild("update")
+    if update then
+        pcall(function()
+            update:FireServer("puppetboost")
+            local deflect = combat:FindFirstChild("deflect")
+            if deflect and deflect.Value then update:FireServer("sublog") end
+        end)
+    end
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if animator then
+        if dir then playAnimation(animator, puppetIds[dir], Enum.AnimationPriority.Action4) end
+        playAnimation(animator, jumpAnimationId, Enum.AnimationPriority.Action3)
+    end
+    pjStatus:Set(string.format("Jump %d / %d", pj.used, pj.Count))
+    pjStatus:SetDot("success")
+end
+
+-- the game's own air jumps count too: it puts a "dbljump" value in the character for each one
+local watchedCharacter
+local function watchCharacter(char)
+    if char == watchedCharacter then return end
+    watchedCharacter = char
+    if char then
+        connect(char.ChildAdded, function(child)
+            if child.Name == "dbljump" and char == watchedCharacter then
+                pj.used = pj.used + 1
+                pj.last = os.clock()
+                pj.gameJumps = pj.gameJumps + 1
+            end
+        end)
+    end
+end
+connect(RunService.Heartbeat, function()
+    if not running then return end
+    local char = character()
+    watchCharacter(char)
+    local hum = humanoidOf(char)
+    -- back on the ground: the count starts over nd the jump power goes back
+    if hum and hum.FloorMaterial ~= Enum.Material.Air and (pj.used > 0 or pj.baseJump) then
+        if pj.baseJump and hum.JumpPower == pj.baseJump * 1.5 then hum.JumpPower = pj.baseJump end
+        pj.used, pj.baseJump = 0, nil
+        pjStatus:Set("")
+    end
+end)
+connect(UserInputService.JumpRequest, function()
+    if not (running and pj.On) or pj.pending then return end
+    local char = character()
+    local hum, root = humanoidOf(char), rootOf(char)
+    if not (char and hum and root) or not isPuppet() or not canJump(char, hum, root) then return end
+    if pj.used >= pj.Count or os.clock() - pj.last < pj.Gap then return end
+    if gameLocked(char, hum) and not pj.IgnoreLocks then return end
+    -- the game may answer this press itself: wait a moment nd only jump when it did not
+    local gameBefore = pj.gameJumps
+    pj.pending = true
+    task.delay(0.05, function()
+        pj.pending = false
+        if not (running and pj.On) or pj.gameJumps ~= gameBefore then return end
+        if character() ~= char or not canJump(char, hum, root) or pj.used >= pj.Count then return end
+        puppetJump(char, hum, root)
+    end)
 end)
 
 Window:SettingsTab({ Simple = true, Icon = false })
