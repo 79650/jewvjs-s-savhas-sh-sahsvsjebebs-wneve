@@ -36,9 +36,7 @@ end
 
 local entry = gameHere()
 if not entry then
-	local names = {}
-	for _, e in ipairs(games) do names[#names + 1] = e.Name end
-	notice("Dis game ain't supported. Qustāh works in: " .. table.concat(names, ", "))
+	notice("Dis game ain't supported.")
 	return
 end
 local source, problem = fetch(repo .. entry.Script)
