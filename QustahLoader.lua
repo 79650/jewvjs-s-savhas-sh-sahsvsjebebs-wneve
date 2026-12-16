@@ -3,7 +3,7 @@
 local repo = "https://raw.githubusercontent.com/79650/jewvjs-s-savhas-sh-sahsvsjebebs-wneve/refs/heads/main/"
 local games = {
 	{ Name = "Shindo Life", GameIds = { 1511883870 }, Script = "QustahShindo.lua" },
-	{ Name = "Target Assist", PlaceIds = { 12946369250 }, GameIds = { 12946369250 }, Script = "QustahTargetAssist.lua" },
+	{ Name = "Target Assist", PlaceIds = { 12946369250 }, Script = "QustahTargetAssist.lua" },
 	{ Name = "Epic Minigames", PlaceIds = { 277751860 }, Script = "QustahMinigames.lua" },
 }
 
