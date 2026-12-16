@@ -111,7 +111,8 @@ local tab = Window:Tab({ Title = "Lab" })
 local movePage = tab:Page("Flashstep", { Compact = true })
 
 ----- Movement › Flashstep: the game's flashstep (a short step plus combat.update "flashstep" for the effect),
--- towards where the camera looks or the nearest player. Walls stop it like the game's own.
+-- towards where the camera looks, the nearest player, or the way u walk (WASD; where u face when standing still).
+-- Walls stop it like the game's own.
 local step = { Mode = "Camera", Distance = 20 }
 local Flash = movePage:Card({ Title = "Flashstep", Icon = "zap", Desc = "Steps u towards ur aim or da nearest player" })
 local stepStatus = Flash:Label({ Text = "", Dot = "success", AutoHide = true })
@@ -138,6 +139,10 @@ local function flashstep(forced) -- forced: a player to step to (the auto step),
         end
         direction = targetRoot.Position - root.Position
         reach = math.min(reach, math.max(distance - 3, 0))
+    elseif step.Mode == "Move" then
+        local hum = humanoidOf(char)
+        local moving = hum and hum.MoveDirection
+        direction = (moving and moving.Magnitude > 0.01) and moving or root.CFrame.LookVector
     else
         direction = camera.CFrame.LookVector
     end
@@ -164,7 +169,7 @@ local function flashstep(forced) -- forced: a player to step to (the auto step),
 end
 Flash:Segment({
     Title = "Towards",
-    Items = { "Camera", "Nearest" },
+    Items = { "Camera", "Nearest", "Move" },
     Default = step.Mode,
     Style = "Capsule",
     Callback = function(v)
