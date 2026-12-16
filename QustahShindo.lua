@@ -3676,24 +3676,35 @@ do
 			return
 		end
 		-- the menu's own spacing: its columns, its row step, and how far a header sits above / below its rows
-		local rows, columns, headers = {}, {}, {}
+		-- (a row's buttons are not all at exactly the same height, nor a column's at the same x: values closer than
+		-- half a button are one row / column)
+		local ys, xs, heights, widths, headers = {}, {}, {}, {}, {}
 		for _, c in ipairs(tab:GetChildren()) do
 			if c:IsA("ImageButton") and c.Visible and not table.find(controlCodes, c.Name) then
-				rows[#rows + 1] = c.Position.Y.Scale
-				if not table.find(columns, c.Position.X.Scale) then columns[#columns + 1] = c.Position.X.Scale end
+				ys[#ys + 1], xs[#xs + 1] = c.Position.Y.Scale, c.Position.X.Scale
+				heights[#heights + 1], widths[#widths + 1] = c.Size.Y.Scale, c.Size.X.Scale
 			elseif c:IsA("TextLabel") and c.Name == "amt" and tostring(c.Text):match("^%[.+%]$") then
 				headers[#headers + 1] = c
 			end
 		end
-		if #rows == 0 or #headers < 2 then return end
-		table.sort(rows)
-		table.sort(columns)
+		if #ys == 0 or #headers < 2 then return end
+		local function median(list)
+			table.sort(list)
+			return list[math.ceil(#list / 2)]
+		end
+		local function clusters(list, gap)
+			table.sort(list)
+			local out = {}
+			for _, v in ipairs(list) do
+				if not out[#out] or v - out[#out] > gap then out[#out + 1] = v end
+			end
+			return out
+		end
+		local rows = clusters(ys, median(heights) / 2)
+		local columns = clusters(xs, median(widths) / 2)
 		table.sort(headers, function(a, b) return a.Position.Y.Scale < b.Position.Y.Scale end)
 		local step = math.huge
-		for i = 2, #rows do
-			local d = rows[i] - rows[i - 1]
-			if d > 1e-4 and d < step then step = d end
-		end
+		for i = 2, #rows do step = math.min(step, rows[i] - rows[i - 1]) end
 		if step == math.huge then return end
 		-- the section goes where the second header is now; it and everything below move down by the new section
 		local at = headers[2].Position.Y.Scale
@@ -3723,10 +3734,10 @@ do
 			b.Visible = true
 			b:SetAttribute("QustahKendoArts", true)
 		end
-		-- the last row filled up with the menu's own empty slots ("num"), as its other sections are
+		-- two of the menu's own empty slots ("num") after the last move, as its other sections have
 		local empty = tab:FindFirstChild("num")
 		if empty then
-			for i = #buttons + 1, math.ceil(#buttons / #columns) * #columns do
+			for i = #buttons + 1, math.min(#buttons + 2, math.ceil(#buttons / #columns) * #columns) do
 				local filler = empty:Clone()
 				filler.Name = "QustahKendoSlot"
 				filler.Position = slot(i)
