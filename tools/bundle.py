@@ -247,14 +247,14 @@ def main():
     level = next(n for n in range(1, 10) if "]" + "=" * n + "]" not in rell)
 
     shindo = read(os.path.join(SCRIPTS, "QustahShindo.lua"))
-    shindo = re.sub(r'local rawLink = "[^"]+"', 'local rawLink = "%s"' % links["loader"], shindo, count=1)
+    shindo = re.sub(r'local rawLink =\s*"[^"]+"', 'local rawLink = "%s"' % links["loader"], shindo, count=1)
     shindo = replace_once(shindo, "local src = fetch(rellLink)",
                           "env.QustahRELLSource = rellSource\n\t\tlocal src = rellSource", "shindo")
     shindo = replace_once(shindo, '"Couldn\'t download the script (raw GitHub and jsDelivr)"', '"Couldn\'t start the script"', "shindo")
     shindo = virtualize_off(shindo, "QustahShindo", extra=("redirect", "handler"))
-    shindo = re.sub(r'local rellLink = "[^"]+"',
+    shindo = re.sub(r'local rellLink =\s*"[^"]+"',
                     lambda _: "local rellSource = [%s[\n%s]%s]" % ("=" * level, rell, "=" * level), shindo, count=1)
-    shindo = replace_region(shindo, 'local source, problems = fetch("https://raw.githubusercontent.com/79650/gwanjkcdsjawbdnjascdas-ui-lib',
+    shindo = replace_region(shindo, "local source, problems = fetch(\n",
                             "Lib = chunk()", "Lib = " + embedded(lib), "shindo")
     files = {name: virtualize_off(read(os.path.join(TESTS, "shindo", name)), name) for name in ("esp.lua", "teleports.lua")}
     table = "local shindoChunks = {\n" + "".join(
@@ -262,7 +262,7 @@ def main():
     shindo = replace_once(shindo, "local fileErrors = {}\n", table + "local fileErrors = {}\n", "shindo")
     shindo = replace_region(shindo, "local source, problems = fetch(shindoFiles .. name)",
                             "if not chunk then error(err, 0) end", "local chunk = shindoChunks[name]", "shindo")
-    shindo = re.sub(r'local shindoFiles = "[^"]+"\n', "", shindo, count=1)
+    shindo = re.sub(r'local shindoFiles =\s*"[^"]+"\n', "", shindo, count=1)
 
     bundles = {"QustahShindo.lua": shindo}
     for name in ("QustahTargetAssist.lua", "QustahMinigames.lua"):
