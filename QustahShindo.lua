@@ -4401,17 +4401,18 @@ do
 	end })
 	-- (Auto perfect block comes next, from Mechanics; the regen switch and the sliders after it, at the bottom)
 	pages.BlockSliders = function()
+		-- (Unbreakable on: the bar never goes down, so these and Block HP hide)
+		local hideWhenUnbreakable = { Flag = "sh_unbreak", Not = true, Mode = "Hide", Reason = "" }
 		local regenToggle = Block:Toggle({ Title = "Regen while blocking", Desc = "Ur block fills back even while u hold it", Flag = "sh_blockregen",
-			Default = false, Callback = function(v) shindo.RegenBlocking = v end })
+			Default = false, DependsOn = hideWhenUnbreakable, Callback = function(v) shindo.RegenBlocking = v end })
 		local regenSlider = Block:Slider({ Title = "Block regen", Desc = "How fast ur block fills back", Flag = "sh_blockregenx", Min = 1, Max = 10,
-			Default = 1, Step = 1, Suffix = "x", Callback = function(v) shindo.Regen = v end })
+			Default = 1, Step = 1, Suffix = "x", DependsOn = hideWhenUnbreakable, Callback = function(v) shindo.Regen = v end })
 		if not canRegen then
 			regenToggle:Lock("Executor can't edit upvalues")
 			regenSlider:Lock("Executor can't edit upvalues")
 		end
 		Block:Slider({ Title = "Block HP", Desc = "How many hits ur block takes", Flag = "sh_blockhp", Min = 1, Max = 10, Default = 1, Step = 1,
-			Suffix = "x", DependsOn = { Flag = "sh_unbreak", Not = true, Mode = "Hide", Reason = "" },
-			Callback = function(v) blockHP = v setWear() end })
+			Suffix = "x", DependsOn = hideWhenUnbreakable, Callback = function(v) blockHP = v setWear() end })
 	end
 
 	-- Bounty alert: a bounty mission on u shows in workspace.missiontypes.currentmissions as text "Locate and execute
