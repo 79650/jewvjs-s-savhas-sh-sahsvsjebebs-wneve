@@ -3641,23 +3641,27 @@ do
 		Callback = function(v) hub.ScrollSnipe.Spawn = v end })
 	-- Kendo Arts: the game hid its five element "Control" moves (swordflame, swordair...) when [Race-Spec] took
 	-- the place of their section ([Kendo-Arts]); they still work for those who have them. This puts them back in the
-	-- player's own copy of the Sub Abilities menu (nothing is sent), under [Kendo-Arts] again after the last section:
-	-- the game's header cloned, the rows spaced like the menu's own. Off puts everything back as it was.
+	-- player's own copy of the Sub Abilities menu (nothing is sent), as their own section right under the first one
+	-- ([Taijutsu-Arts]): the game's header cloned, the rows spaced like the menu's own, and everything below moved
+	-- down to make room (the menu places each thing by hand, no layout). Off puts everything back as it was.
 	local controlCodes = { "swordair", "swordflame", "swordliquid", "swordshock", "swordstone" }
-	local controlKept = {}                                       -- button -> its own Position, Visible
+	local kendoKept = {}                                         -- what Kendo Arts moved -> its own Position, Visible
+	local function keep(object)
+		if not kendoKept[object] then kendoKept[object] = { Position = object.Position, Visible = object.Visible } end
+	end
 	local function kendoArts(on)
 		local tab = jutsuTab(LocalPlayer:FindFirstChildOfClass("PlayerGui"))
 		if not tab then return end
 		local header = tab:FindFirstChild("QustahKendoArts")
 		if not on then
 			if header then header:Destroy() end
-			for button, kept in pairs(controlKept) do
-				if button.Parent then
-					button.Position, button.Visible = kept.Position, kept.Visible
-					button:SetAttribute("QustahKendoArts", nil)
+			for object, kept in pairs(kendoKept) do
+				if object.Parent then
+					object.Position, object.Visible = kept.Position, kept.Visible
+					object:SetAttribute("QustahKendoArts", nil)
 				end
 			end
-			controlKept = {}
+			kendoKept = {}
 			return
 		end
 		local buttons = {}
@@ -3666,9 +3670,10 @@ do
 			if b and b:IsA("GuiObject") then buttons[#buttons + 1] = b end
 		end
 		if #buttons == 0 then return end
-		local placed = header ~= nil
-		for _, b in ipairs(buttons) do placed = placed and b.Visible and b:GetAttribute("QustahKendoArts") == true end
-		if placed then return end
+		if header then                                           -- (in place: only show them again if the game hid them)
+			for _, b in ipairs(buttons) do b.Visible = true end
+			return
+		end
 		-- the menu's own spacing: its columns, its row step, and how far a header sits above / below its rows
 		local rows, columns, headers = {}, {}, {}
 		for _, c in ipairs(tab:GetChildren()) do
@@ -3679,32 +3684,39 @@ do
 				headers[#headers + 1] = c
 			end
 		end
-		if #rows == 0 or #headers == 0 then return end
+		if #rows == 0 or #headers < 2 then return end
 		table.sort(rows)
 		table.sort(columns)
 		table.sort(headers, function(a, b) return a.Position.Y.Scale < b.Position.Y.Scale end)
-		local last = headers[#headers].Position.Y.Scale
-		local above, below = 0, nil                              -- last row before the last header, first row after it
-		for _, y in ipairs(rows) do
-			if y < last then above = y elseif not below then below = y end
-		end
 		local step = math.huge
 		for i = 2, #rows do
 			local d = rows[i] - rows[i - 1]
 			if d > 1e-4 and d < step then step = d end
 		end
 		if step == math.huge then return end
-		local top = rows[#rows] + (last - above)                 -- the new header, as far below the last row
-		local first = top + ((below or last + step) - last)      -- its first row
-		if not header then
-			header = headers[1]:Clone()
-			header.Name = "QustahKendoArts"
-			header.Text = "[Kendo-Arts]"
-			header.Position = UDim2.new(headers[1].Position.X.Scale, headers[1].Position.X.Offset, top, 0)
-			header.Parent = tab
+		-- the section goes where the second header is now; it and everything below move down by the new section
+		local at = headers[2].Position.Y.Scale
+		local above, below = nil, nil                            -- the first section's last row, the next one's first
+		for _, y in ipairs(rows) do
+			if y < at then above = y elseif not below then below = y end
 		end
+		if not (above and below) then return end
+		local first = below                                     -- (its rows start where the next section's did)
+		local lastRow = first + (math.ceil(#buttons / #columns) - 1) * step
+		local shift = lastRow + (at - above) - at
+		for _, c in ipairs(tab:GetChildren()) do
+			if c:IsA("GuiObject") and not table.find(controlCodes, c.Name) and c.Position.Y.Scale >= at - 1e-6 then
+				keep(c)
+				c.Position = UDim2.new(c.Position.X.Scale, c.Position.X.Offset, c.Position.Y.Scale + shift, c.Position.Y.Offset)
+			end
+		end
+		header = headers[1]:Clone()
+		header.Name = "QustahKendoArts"
+		header.Text = "[Kendo-Arts]"
+		header.Position = UDim2.new(headers[1].Position.X.Scale, headers[1].Position.X.Offset, at, 0)
+		header.Parent = tab
 		for i, b in ipairs(buttons) do
-			if not controlKept[b] then controlKept[b] = { Position = b.Position, Visible = b.Visible } end
+			keep(b)
 			local column = columns[(i - 1) % #columns + 1]
 			b.Position = UDim2.new(column, 0, first + math.floor((i - 1) / #columns) * step, 0)
 			b.Visible = true
