@@ -1562,7 +1562,7 @@ if type(fireclickdetector) ~= "function" then tpMarkToggle:Lock("Executor doesn'
 
 local Checks = aimTabs.Checks
 Checks:Toggle({ Title = "Visibility check", Desc = "Skips ppl behind walls", Flag = "sa_vischeck", Default = false, Callback = set("SA_VisCheck") })
-Checks:Toggle({ Title = "Team check", Desc = "Skips ppl da game won't let u hit", Flag = "sa_teamcheck", Default = true, Callback = set("SA_TeamCheck"),
+Checks:Toggle({ Title = "All checks", Desc = "Skips ppl da game won't let u hit (squad, duel, dead...)", Flag = "sa_teamcheck", Default = true, Callback = set("SA_TeamCheck"),
     Tooltip = "Squad, Dead, Duel, Rogue, Friendly Fire, Party war, Owner & Zombify" })
 Checks:Slider({ Title = "Max distance", Flag = "sa_maxdist", Min = 50, Max = 3000, Default = 1000, Step = 10, Suffix = " studs", Callback = set("SA_MaxDist") })
 Checks:Toggle({ Title = "Prediction", Desc = "Aims ahead of movin targets", Flag = "sa_predict", Default = false, Callback = set("SA_Predict") })
