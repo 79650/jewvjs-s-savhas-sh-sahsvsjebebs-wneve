@@ -1236,14 +1236,6 @@ function esp.ModeInfo(char)
     end
     return value, capacity
 end
--- In a mode: combat.KG.currentmode names the mode while one is on
-function esp.ModeActive(char)
-    local combat = FindFirstChild(char, "combat")
-    local kg = combat and FindFirstChild(combat, "KG")
-    local current = kg and FindFirstChild(kg, "currentmode")
-    local value = current and current:IsA("StringValue") and current.Value
-    return value ~= nil and value ~= false and value ~= "" and value:lower() ~= "none"
-end
 -- Dodge: the player's key slot holding Taijutsu Body / Dodge, and its "cooldown" value (looked up every 2 s per player)
 esp.DodgeCache = setmetatable({}, { __mode = "k" })
 function esp.IsDodgeName(text)
@@ -1664,7 +1656,7 @@ ChamsTabs.Fill:Slider({ Title = "Fill transparency", Flag = "esp_chamsfill", Min
     Callback = function(v) settings.ChamsFill = v / 100 end })
 ChamsTabs.Outline:Slider({ Title = "Outline transparency", Flag = "esp_chamsoutalpha", Min = 0, Max = 100, Default = 35, Suffix = "%", DependsOn = { Flag = "esp_chams", Reason = "" },
     Callback = function(v) settings.ChamsOutlineAlpha = v / 100 end })
-ChamsTabs.Fill:Segment({ Title = "Color by", Flag = "esp_chamsby", Items = { "Custom", "Health", "Mode" }, Default = "Custom", Style = "Pills",
+ChamsTabs.Fill:Segment({ Title = "Color by", Flag = "esp_chamsby", Items = { "Custom", "Health" }, Default = "Custom", Style = "Pills",
     DependsOn = { Flag = "esp_chams", Reason = "" }, Callback = set("ChamsBy") })
 ChamsTabs.Fill:ColorPicker({ Title = "Fill color", Flag = "esp_chamscolor", Default = black, DependsOn = { Flag = "esp_chams", Reason = "" }, Callback = set("ChamsColor") })
 ChamsTabs.Outline:ColorPicker({ Title = "Outline color", Flag = "esp_chamsout", Default = white, DependsOn = { Flag = "esp_chams", Reason = "" }, Callback = set("ChamsOutline") })
