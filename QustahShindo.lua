@@ -651,6 +651,7 @@ local defaultFlags = {
 	["sa vischeck"] = false,
 	-- Visuals
 	["esp chams"] = true,
+	["esp chamsby"] = "Custom",
 	["esp chamscolor"] = "000000",
 	["esp chamsfill"] = 65,
 	["esp chamsout"] = "FFFFFF",
@@ -684,6 +685,8 @@ local defaultFlags = {
 	["mv dash"] = false,
 	["mv dashspeed"] = 125,
 	["mv fov"] = 70,
+	["mv kunaiauto"] = false,
+	["mv kunaisquad"] = false,
 	["mv puppet"] = false,
 	["mv puppetcount"] = 5,
 	["mv puppetspeed"] = 200,
@@ -692,6 +695,8 @@ local defaultFlags = {
 	["p clicktp"] = false,
 	["p noclip"] = false,
 	["p zoom"] = false,
+	["sh antilag"] = false,
+	["sh bounty"] = false,
 	["sh immortal"] = false,
 	["sh nocombat"] = false,
 	["sh rank"] = "Real",
@@ -843,7 +848,7 @@ local settings = {
     HealthBarOpacity = 1, ModeBarOpacity = 1,
     Name = true, User = true, HealthText = true, Distance = true, TextSize = 14,
     HealthSegments = 5, ModeText = false, ModeSegments = 1,
-    Chams = true, ChamsFill = 0.65, ChamsOutlineAlpha = 0.35,
+    Chams = true, ChamsFill = 0.65, ChamsOutlineAlpha = 0.35, ChamsBy = "Custom",
     ChamsColor = rgb(0, 0, 0), ChamsOutline = rgb(1, 1, 1),
     DistanceThrottle = false, OffscreenSleep = false,
     ColTarget = rgb(0.75, 0.45, 1),
@@ -1230,6 +1235,14 @@ function esp.ModeInfo(char)
         if type(attr) == "number" and attr > 0 and attr ~= math.huge then capacity = attr end
     end
     return value, capacity
+end
+-- In a mode: combat.KG.currentmode names the mode while one is on
+function esp.ModeActive(char)
+    local combat = FindFirstChild(char, "combat")
+    local kg = combat and FindFirstChild(combat, "KG")
+    local current = kg and FindFirstChild(kg, "currentmode")
+    local value = current and current:IsA("StringValue") and current.Value
+    return value ~= nil and value ~= false and value ~= "" and value:lower() ~= "none"
 end
 -- Dodge: the player's key slot holding Taijutsu Body / Dodge, and its "cooldown" value (looked up every 2 s per player)
 esp.DodgeCache = setmetatable({}, { __mode = "k" })
@@ -1651,6 +1664,8 @@ ChamsTabs.Fill:Slider({ Title = "Fill transparency", Flag = "esp_chamsfill", Min
     Callback = function(v) settings.ChamsFill = v / 100 end })
 ChamsTabs.Outline:Slider({ Title = "Outline transparency", Flag = "esp_chamsoutalpha", Min = 0, Max = 100, Default = 35, Suffix = "%", DependsOn = { Flag = "esp_chams", Reason = "" },
     Callback = function(v) settings.ChamsOutlineAlpha = v / 100 end })
+ChamsTabs.Fill:Segment({ Title = "Color by", Flag = "esp_chamsby", Items = { "Custom", "Health", "Mode" }, Default = "Custom", Style = "Pills",
+    DependsOn = { Flag = "esp_chams", Reason = "" }, Callback = set("ChamsBy") })
 ChamsTabs.Fill:ColorPicker({ Title = "Fill color", Flag = "esp_chamscolor", Default = black, DependsOn = { Flag = "esp_chams", Reason = "" }, Callback = set("ChamsColor") })
 ChamsTabs.Outline:ColorPicker({ Title = "Outline color", Flag = "esp_chamsout", Default = white, DependsOn = { Flag = "esp_chams", Reason = "" }, Callback = set("ChamsOutline") })
 
@@ -2063,6 +2078,91 @@ Basic:Keybind({ Title = "Click TP key", Flag = "p_clicktpkey", Chord = true, Def
     DependsOn = { Flag = "p_clicktp", Mode = "Hide", Reason = "" }, Pressed = clickTeleport })
 Basic:Slider({ Title = "Click TP distance", Flag = "p_clicktpdist", Min = 10, Max = 500, Step = 5, Default = 500, Suffix = " studs",
     DependsOn = { Flag = "p_clicktp", Mode = "Hide", Reason = "" }, Callback = set("ClickTPDistance") })
+
+-- Kunai TP: a kunai code mark is workspace.projectileparent.weewoo (owner: ObjectValue, a "ftg" child once it is
+-- spent); clicking its clickpart.CLICKPART ClickDetector pulls its owner to it, as clicking it in the game does. The
+-- key pulls u to ur own mark (and ur squad's with Squad marks on); Auto squad TP takes u to a squad mate's new mark
+-- the moment it lands. Squads: workspace.VC.currentparties.<party>.p1-p4.
+local kunai = { Squad = false, AutoSquad = false }
+local function nameOfValue(v) return typeof(v) == "Instance" and v.Name or tostring(v) end
+local function isMe(name) return name == LocalPlayer.Name or name == LocalPlayer.DisplayName end
+local function inMySquad(name)
+    if isMe(name) then return true end
+    local vc = workspace:FindFirstChild("VC")
+    local parties = vc and vc:FindFirstChild("currentparties")
+    for _, party in ipairs(parties and parties:GetChildren() or {}) do
+        local members = {}
+        for _, slot in ipairs({ "p1", "p2", "p3", "p4" }) do
+            local v = party:FindFirstChild(slot)
+            if v and v.Value then members[#members + 1] = nameOfValue(v.Value) end
+        end
+        if table.find(members, LocalPlayer.Name) or table.find(members, LocalPlayer.DisplayName) then
+            return table.find(members, name) ~= nil
+        end
+    end
+    return false
+end
+local function markOwner(mark)
+    if mark.Name ~= "weewoo" or mark:FindFirstChild("ftg") then return nil end
+    local owner = mark:FindFirstChild("owner")
+    return owner and owner:IsA("ObjectValue") and owner.Value and nameOfValue(owner.Value) or nil
+end
+local function markClick(mark)
+    local holder = mark:FindFirstChild("clickpart")
+    local part = holder and holder:FindFirstChild("CLICKPART")
+    return part and part:FindFirstChildOfClass("ClickDetector"), part
+end
+local function pullTo(mark)
+    local detector = markClick(mark)
+    if not detector then return false end
+    if not fireclickdetector then
+        notify("Kunai TP", "Ur executor can't click it (no fireclickdetector)", "triangle-alert", "warning")
+        return false
+    end
+    combat("mouse1", true)                                       -- (the game pulls only after a swing, as by hand)
+    task.wait(0.05)
+    combat("mouse1", false)
+    return pcall(fireclickdetector, detector)
+end
+local function kunaiPull()
+    local pp = workspace:FindFirstChild("projectileparent")
+    local own, squad
+    for _, mark in ipairs(pp and pp:GetChildren() or {}) do
+        local owner = markOwner(mark)
+        if owner and isMe(owner) then own = mark
+        elseif owner and kunai.Squad and inMySquad(owner) then squad = squad or mark end
+    end
+    local mark = own or squad
+    if mark then pullTo(mark) else notify("Kunai TP", "No kunai mark out", "map-pin") end
+end
+local seenMarks = setmetatable({}, { __mode = "k" })
+local function watchMarks(pp)
+    hubConnect(pp.ChildAdded, function(mark)
+        if not kunai.AutoSquad or mark.Name ~= "weewoo" or seenMarks[mark] then return end
+        task.wait(0.05)                                          -- (the owner value replicates a moment later)
+        local owner = markOwner(mark)
+        if not owner or isMe(owner) or not inMySquad(owner) then return end
+        local _, part = markClick(mark)
+        local root = rootPart()
+        if not (part and root) then return end
+        seenMarks[mark] = true
+        root.CFrame = CFrame.new(part.Position + Vector3.new(0, 3, 0))
+        pullTo(mark)
+    end)
+end
+do
+    local pp = workspace:FindFirstChild("projectileparent")
+    if pp then watchMarks(pp) else
+        local link
+        link = hubConnect(workspace.ChildAdded, function(child)
+            if child.Name == "projectileparent" then watchMarks(child) if link then link:Disconnect() end end
+        end)
+    end
+end
+local Kunai = moveTab:Card({ Title = "Kunai TP", Icon = "map-pin", Side = "Right" })
+Kunai:Keybind({ Title = "Pull key", Desc = "Pulls u to ur kunai mark", Flag = "mv_kunaikey", Pressed = function() task.spawn(kunaiPull) end })
+Kunai:Toggle({ Title = "Squad marks", Desc = "Da key also takes ur squad's marks", Flag = "mv_kunaisquad", Default = false, Callback = function(v) kunai.Squad = v end })
+Kunai:Toggle({ Title = "Auto squad TP", Desc = "Goes to a squad mate's mark when it lands", Flag = "mv_kunaiauto", Default = false, Callback = function(v) kunai.AutoSquad = v end })
 
 -- Puppet Jump and Wider dash: their on / off switch sits in the card header
 local Puppet = moveTab:Card({ Title = "Puppet jump", Icon = "rabbit", Side = "Right" })
@@ -3878,6 +3978,126 @@ do
 		shindo.Unbreak = v
 		if v then applyBlocks(character()) else restoreBlocks() end
 	end })
+
+	-- Bounty alert: a bounty mission on u shows in workspace.missiontypes.currentmissions as text "Locate and execute
+	-- <ur name>" with the hunter in team; u hear of each hunter once (again if they take it again later)
+	local bounty = { On = false, Told = {} }
+	local hunterRow
+	Game:Toggle({ Title = "Bounty alert", Desc = "Tells u who's hunting u", Flag = "sh_bounty", Default = false, Callback = function(v)
+		bounty.On = v
+		if not v then
+			table.clear(bounty.Told)
+			if hunterRow then hunterRow:Set("-") end
+		end
+	end })
+	hunterRow = Game:Info({ Title = "Hunted by", Value = "-" })
+	loop("Bounty alert", 1.5, function()
+		if not bounty.On then return end
+		local missions = workspace:FindFirstChild("missiontypes")
+		local current = missions and missions:FindFirstChild("currentmissions")
+		local hunters, seen = {}, {}
+		local wanted = "Locate and execute " .. LocalPlayer.Name
+		for _, mission in ipairs(current and current:GetChildren() or {}) do
+			local text, team = mission:FindFirstChild("text"), mission:FindFirstChild("team")
+			local hunter = team and tostring(team.Value) or ""
+			if text and tostring(text.Value):find(wanted, 1, true) and hunter ~= "" and not seen[hunter] then
+				seen[hunter] = true
+				hunters[#hunters + 1] = hunter
+			end
+		end
+		hunterRow:Set(#hunters > 0 and table.concat(hunters, ", ") or "-")
+		for _, hunter in ipairs(hunters) do
+			if not bounty.Told[hunter] then
+				bounty.Told[hunter] = true
+				notify("Bounty", hunter .. " is hunting u", "crosshair", "warning")
+			end
+		end
+		for hunter in pairs(bounty.Told) do
+			if not seen[hunter] then bounty.Told[hunter] = nil end
+		end
+	end)
+
+	-- Anti lag: another player switching fighting styles over and over floods everyone with puppet art / air staff
+	-- models. Their models are counted as they appear (the puppet in projectileparent.<name>mouse, the air staff on
+	-- the character); 3 within 2 s marks that player for 3 s (kept while they go on), and while marked their style
+	-- models are removed on this screen only. Normal use (one switch now and then) is never touched.
+	local antiLag = { On = false, records = {}, removed = 0 }
+	local spamWindow, spamCount, spamHold = 2, 3, 3
+	local blockedRow
+	-- the player a style model belongs to, and whether it is one of the counted (first) models
+	local function styleOwner(obj)
+		local parent = obj.Parent
+		if not parent then return nil end
+		local name = obj.Name:lower()
+		local owner, counted
+		if name == "puppetart" and obj:IsA("Model") then
+			local pp = workspace:FindFirstChild("projectileparent")
+			if pp and parent.Parent == pp and parent.Name:sub(-5) == "mouse" then
+				owner, counted = Players:FindFirstChild(parent.Name:sub(1, -6)), true
+			end
+		elseif (name == "airbendstaff" and obj:IsA("Model")) or (name == "windstaff" and obj:IsA("BasePart")) then
+			owner, counted = Players:GetPlayerFromCharacter(parent), name == "airbendstaff"
+		elseif obj:IsA("Attachment") and ((name == "puppetcontrol" and parent.Name == "HumanoidRootPart")
+			or (name == "puppet" and (parent.Name == "Left Arm" or parent.Name == "Right Arm"))) then
+			owner = parent.Parent and Players:GetPlayerFromCharacter(parent.Parent)
+		end
+		if owner and owner ~= LocalPlayer then return owner, counted end
+		return nil
+	end
+	local function dropStyleModel(obj, owner)
+		if obj.Parent and styleOwner(obj) == owner and pcall(function() obj:Destroy() end) then antiLag.removed = antiLag.removed + 1 end
+	end
+	local function sweepOwner(owner)
+		local char = owner.Character
+		for _, obj in ipairs(char and char:GetChildren() or {}) do
+			if obj.Name == "HumanoidRootPart" or obj.Name == "Left Arm" or obj.Name == "Right Arm" then
+				for _, child in ipairs(obj:GetChildren()) do dropStyleModel(child, owner) end
+			else
+				dropStyleModel(obj, owner)
+			end
+		end
+		local pp = workspace:FindFirstChild("projectileparent")
+		local mouse = pp and pp:FindFirstChild(owner.Name .. "mouse")
+		for _, obj in ipairs(mouse and mouse:GetChildren() or {}) do dropStyleModel(obj, owner) end
+	end
+	local watchedNames = { puppetart = true, airbendstaff = true, windstaff = true, puppetcontrol = true, puppet = true }
+	hubConnect(workspace.DescendantAdded, function(obj)
+		if not antiLag.On or not watchedNames[obj.Name:lower()] then return end
+		local owner, counted = styleOwner(obj)
+		if not owner then return end
+		local now = os.clock()
+		local record = antiLag.records[owner]
+		if counted then
+			record = record or { times = {}, untilTime = 0 }
+			antiLag.records[owner] = record
+			local times = record.times
+			while times[1] and now - times[1] > spamWindow do table.remove(times, 1) end
+			times[#times + 1] = now
+			if #times >= spamCount then
+				local fresh = now >= record.untilTime
+				record.untilTime = now + spamHold
+				if fresh then sweepOwner(owner) end
+			end
+		end
+		if record and now < record.untilTime then dropStyleModel(obj, owner) end
+	end)
+	hubConnect(Players.PlayerRemoving, function(owner) antiLag.records[owner] = nil end)
+	Game:Toggle({ Title = "Anti lag", Desc = "Clears style spam (puppet art, air staff) from others", Flag = "sh_antilag", Default = false,
+		Callback = function(v) antiLag.On = v table.clear(antiLag.records) end })
+	blockedRow = Game:Info({ Title = "Lag blocked", Value = "-" })
+	loop("Anti lag", 0.25, function()
+		if not antiLag.On then return end
+		local now, active = os.clock(), 0
+		for owner, record in pairs(antiLag.records) do
+			if now < record.untilTime then
+				active = active + 1
+				sweepOwner(owner)                                    -- (a model can arrive in pieces)
+			elseif not record.times[#record.times] or now - record.times[#record.times] > spamHold then
+				antiLag.records[owner] = nil
+			end
+		end
+		blockedRow:Set(active > 0 and ("Now: " .. active .. " · " .. antiLag.removed .. " removed") or (antiLag.removed > 0 and (antiLag.removed .. " removed") or "-"))
+	end)
 	hubConnect(LocalPlayer.CharacterAdded, function(c)
 		if not shindo.Unbreak then return end
 		task.wait(2.5)
@@ -5697,6 +5917,22 @@ do
 		fixCard:Toggle({ Title = item[2], Desc = item[3], Flag = "fx_" .. item[1]:lower(), Default = false,
 			Callback = function(on) setFix(item[1], on) end })
 	end
+	-- FPS cap through the executor's setfpscap (0 = no cap); "Default" puts Roblox's 60 back if Qustah changed it
+	local fpsCaps, fpsCapped = { ["60"] = 60, ["144"] = 144, ["240"] = 240, Unlimited = 0 }, false
+	fixCard:Dropdown({ Title = "FPS cap", Flag = "fx_fpscap", Items = { "Default", "60", "144", "240", "Unlimited" }, Default = "Default", Callback = function(v)
+		if not setfpscap then
+			if v ~= "Default" then notify("FPS cap", "Ur executor has no setfpscap", "triangle-alert", "warning") end
+			return
+		end
+		if fpsCaps[v] then
+			pcall(setfpscap, fpsCaps[v])
+			fpsCapped = true
+		elseif fpsCapped then
+			pcall(setfpscap, 60)
+			fpsCapped = false
+		end
+	end })
+	hub.Cleanup[#hub.Cleanup + 1] = function() if fpsCapped and setfpscap then pcall(setfpscap, 60) end end
 	pages.buildCamera(GraphicsPage)                              -- Camera (FOV, unlock zoom), from Player › Movement
 
 	----- Outfit -----
