@@ -2305,8 +2305,8 @@ Basic:Keybind({ Title = "Click TP key", Flag = "p_clicktpkey", Chord = true, Def
 Basic:Slider({ Title = "Click TP distance", Flag = "p_clicktpdist", Min = 10, Max = 500, Step = 5, Default = 500, Suffix = " studs",
     DependsOn = { Flag = "p_clicktp", Mode = "Hide", Reason = "" }, Callback = set("ClickTPDistance") })
 
--- Kunai TP: a kunai code mark is workspace.projectileparent.weewoo (owner: ObjectValue, a "ftg" child once it is
--- spent); clicking its clickpart.CLICKPART ClickDetector pulls its owner to it, as clicking it in the game does. The
+-- Kunai TP: a kunai code mark is workspace.projectileparent.weewoo (owner: ObjectValue to the thrower's character);
+-- clicking its clickpart.CLICKPART ClickDetector pulls its owner to it, as clicking it in the game does. The
 -- key pulls u to ur own mark (and ur squad's with Squad marks on); Auto squad TP takes u to a squad mate's new mark
 -- the moment it lands. Squads: workspace.VC.currentparties.<party>.p1-p4.
 local kunai = { Squad = false, AutoSquad = false }
@@ -2329,7 +2329,7 @@ local function inMySquad(name)
     return false
 end
 local function markOwner(mark)
-    if mark.Name ~= "weewoo" or mark:FindFirstChild("ftg") then return nil end
+    if mark.Name ~= "weewoo" then return nil end
     local owner = mark:FindFirstChild("owner")
     return owner and owner:IsA("ObjectValue") and owner.Value and nameOfValue(owner.Value) or nil
 end
