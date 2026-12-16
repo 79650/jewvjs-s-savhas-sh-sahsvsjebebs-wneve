@@ -3420,11 +3420,11 @@ do
 		return jutsuTab(LocalPlayer:FindFirstChildOfClass("PlayerGui")) or jutsuTab(ReplicatedStorage)
 	end
 	-- the menu's button for a spawn entry (for the code, or the move it stands for); a hidden button is a move the
-	-- game has taken out (the element swords), so it does not count, nor does one Element Control below shows again
+	-- game has taken out (the element swords), so it does not count, nor does one Kendo Arts below shows again
 	local function subButton(code)
 		local tab = subMenu()
 		local button = tab and (tab:FindFirstChild(code) or tab:FindFirstChild(baseCode(code)))
-		local shown = button and button:IsA("GuiObject") and button.Visible and not button:GetAttribute("QustahElementControl")
+		local shown = button and button:IsA("GuiObject") and button.Visible and not button:GetAttribute("QustahKendoArts")
 		return shown and button or nil
 	end
 	local function owned(code)
@@ -3639,22 +3639,22 @@ do
 		Callback = function(v) hub.ScrollSnipe.On = v end })
 	settings:Toggle({ Title = "Teleport to spawn after", Desc = "Back to spawn after a grab", Flag = "sh_scrollspawn", Default = true,
 		Callback = function(v) hub.ScrollSnipe.Spawn = v end })
-	-- Element Control: the game hid its five element "Control" moves (swordflame, swordair...) when [Race-Spec] took
-	-- their place under that header; they still work for those who have them. This puts them back in the player's
-	-- own copy of the Sub Abilities menu (nothing is sent), under a header of their own after the last section: the
-	-- game's header cloned, the rows spaced like the menu's own. Off puts everything back as it was.
+	-- Kendo Arts: the game hid its five element "Control" moves (swordflame, swordair...) when [Race-Spec] took
+	-- the place of their section ([Kendo-Arts]); they still work for those who have them. This puts them back in the
+	-- player's own copy of the Sub Abilities menu (nothing is sent), under [Kendo-Arts] again after the last section:
+	-- the game's header cloned, the rows spaced like the menu's own. Off puts everything back as it was.
 	local controlCodes = { "swordair", "swordflame", "swordliquid", "swordshock", "swordstone" }
 	local controlKept = {}                                       -- button -> its own Position, Visible
-	local function elementControl(on)
+	local function kendoArts(on)
 		local tab = jutsuTab(LocalPlayer:FindFirstChildOfClass("PlayerGui"))
 		if not tab then return end
-		local header = tab:FindFirstChild("QustahElementControl")
+		local header = tab:FindFirstChild("QustahKendoArts")
 		if not on then
 			if header then header:Destroy() end
 			for button, kept in pairs(controlKept) do
 				if button.Parent then
 					button.Position, button.Visible = kept.Position, kept.Visible
-					button:SetAttribute("QustahElementControl", nil)
+					button:SetAttribute("QustahKendoArts", nil)
 				end
 			end
 			controlKept = {}
@@ -3667,7 +3667,7 @@ do
 		end
 		if #buttons == 0 then return end
 		local placed = header ~= nil
-		for _, b in ipairs(buttons) do placed = placed and b.Visible and b:GetAttribute("QustahElementControl") == true end
+		for _, b in ipairs(buttons) do placed = placed and b.Visible and b:GetAttribute("QustahKendoArts") == true end
 		if placed then return end
 		-- the menu's own spacing: its columns, its row step, and how far a header sits above / below its rows
 		local rows, columns, headers = {}, {}, {}
@@ -3698,8 +3698,8 @@ do
 		local first = top + ((below or last + step) - last)      -- its first row
 		if not header then
 			header = headers[1]:Clone()
-			header.Name = "QustahElementControl"
-			header.Text = "[Element-Control]"
+			header.Name = "QustahKendoArts"
+			header.Text = "[Kendo-Arts]"
 			header.Position = UDim2.new(headers[1].Position.X.Scale, headers[1].Position.X.Offset, top, 0)
 			header.Parent = tab
 		end
@@ -3708,15 +3708,15 @@ do
 			local column = columns[(i - 1) % #columns + 1]
 			b.Position = UDim2.new(column, 0, first + math.floor((i - 1) / #columns) * step, 0)
 			b.Visible = true
-			b:SetAttribute("QustahElementControl", true)
+			b:SetAttribute("QustahKendoArts", true)
 		end
 	end
 	local controlOn = true                                        -- (the toggle's default)
-	settings:Toggle({ Title = "Element Control in menu", Desc = "Shows da hidden Control moves under their own header", Flag = "sc_elementcontrol",
-		Default = true, Callback = function(v) controlOn = v pcall(elementControl, v) end })
+	settings:Toggle({ Title = "Kendo Arts in menu", Desc = "Shows da hidden Control moves under [Kendo-Arts]", Flag = "sc_kendoarts",
+		Default = true, Callback = function(v) controlOn = v pcall(kendoArts, v) end })
 	-- (the menu comes back with each respawn: put them back in)
-	loop("Element Control", 3, function() if controlOn then elementControl(true) end end)
-	hub.Cleanup[#hub.Cleanup + 1] = function() pcall(elementControl, false) end
+	loop("Kendo Arts", 3, function() if controlOn then kendoArts(true) end end)
+	hub.Cleanup[#hub.Cleanup + 1] = function() pcall(kendoArts, false) end
 	settings:Divider()
 	local clockRow = settings:Info({ Title = "Game time (EST)", Value = "-" })
 	local ownedBar = settings:Progress({ Title = "Owned", Value = 0, Max = 1, Format = function(value, max) return value .. " / " .. max end })
