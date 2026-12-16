@@ -8314,9 +8314,9 @@ do
         cardLoop("Movesets", MovesCard, 1, refreshMoveset)
     end
 
-    ----- Loadout › Race: ur race nd its perks, which races u own (statz.unlocked <race>dna; human nd shinobi are
-    -- free), nd the game's own race menu (Main.RaceCustom) to switch between them. Perks as the game's scripts
-    -- apply them; the server decides them from statz.race, nothing here changes them.
+    ----- Loadout › Race: ur race nd its perks, nd which races u own (statz.unlocked <race>dna; human nd shinobi
+    -- are free). Perks as the game's scripts apply them; the server decides them from statz.race, nothing here
+    -- changes them.
     do
         local RacePage = Tabs.Loadout:Page("Race", { Compact = true })
         if placeType == "menu" then RacePage:SetHidden(true) end
@@ -8349,19 +8349,6 @@ do
         local raceInfo = RaceCard:Info({ Title = "Race", Value = "-" })
         local specInfo = RaceCard:Info({ Title = "Race spec", Value = "-" })
         local perkText = RaceCard:Paragraph({ Title = "Perks", Content = "-" })
-        RaceCard:Button({
-            Title = "Open race menu",
-            Style = "Primary",
-            Callback = function()
-                local main = mainGui()
-                local screen = main and main:FindFirstChild("RaceCustom")
-                if not screen then
-                    notify("Race", "Couldn't find da race menu", "dna", "warning")
-                    return
-                end
-                screen.Visible = true
-            end,
-        })
 
         local OwnedCard = RacePage:Card({ Title = "Owned", Icon = "list", Side = "Right" })
         local ownedTable = OwnedCard:Table({
