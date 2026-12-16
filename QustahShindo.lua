@@ -4276,7 +4276,7 @@ do
 	local playerTab = playerPage                                      -- Game · NPC kill aura · Scroll snipe, with Misc / Spectate below
 	local shindo = { NoCombat = false, Unbreak = false }
 
-	-- Combat › Defense: disable in combat, immortal, unbreakable blocks (Auto Perfect Block is added below them, in
+	-- Combat › Defense: disable in combat, immortal, unbreakable blocks / block wear (Auto Perfect Block is added below them, in
 	-- Mechanics); Player › General keeps display rank and anti-AFK (the kill aura is in Farm › Quests › Farm options)
 	local Game = pages.Defense:Card({ Title = "Defense", Icon = "shield-half", Side = "Left" })
 	pages.DefenseCard = Game
@@ -4296,28 +4296,68 @@ do
 		local h = c:FindFirstChildOfClass("Humanoid")
 		if h and not h.AutoRotate then h.AutoRotate = true end
 	end)
-	local moved = setmetatable({}, { __mode = "k" })
-	local function restoreBlocks()
-		for scriptObject, parent in pairs(moved) do
-			if parent.Parent and scriptObject.Parent == parent:FindFirstChild("gunfolder") then
-				pcall(function() scriptObject.Parent = parent end)
+	-- Block wear: the block bar is the character's blockbreaker module (Character.blockbreaker). Every hit goes
+	-- through its increasecooldown(damage), which lowers the bar and, once it is empty, sends combat.update
+	-- "blockbreak" to the server (the game's forced breaks too: they call it with 3,000,000). Its function is
+	-- wrapped in the game's own copy of the module (found in the client's memory, else by require) so each hit counts
+	-- at shindo.Wear (0-1): 0 = Unbreakable, the bar never goes down. The bar stays on screen as usual.
+	shindo.Wear = 1
+	local wrapped = setmetatable({}, { __mode = "k" })           -- module table -> its own increasecooldown
+	local function blockModules(c)
+		local module = c and c:FindFirstChild("blockbreaker")
+		if not (module and module:IsA("ModuleScript")) then return {} end
+		local found = {}
+		if getgc then
+			pcall(function()
+				for _, t in ipairs(getgc(true)) do
+					if type(t) == "table" and type(rawget(t, "increasecooldown")) == "function"
+						and type(rawget(t, "returncooldown")) == "function" and type(rawget(t, "overheat")) == "function" then
+						local fn = wrapped[t] or rawget(t, "increasecooldown")
+						local okEnv, fenv = pcall(getfenv, fn)
+						if not (okEnv and type(fenv) == "table" and typeof(rawget(fenv, "script")) == "Instance") or rawget(fenv, "script") == module then
+							found[#found + 1] = t
+						end
+					end
+				end
+			end)
+		end
+		if #found == 0 then
+			local ok, t = pcall(require, module)
+			if ok and type(t) == "table" and type(rawget(t, "increasecooldown")) == "function" then found[1] = t end
+		end
+		return found
+	end
+	local function applyWear()
+		for _, t in ipairs(blockModules(character())) do
+			if not wrapped[t] then
+				local own = rawget(t, "increasecooldown")
+				wrapped[t] = own
+				rawset(t, "increasecooldown", function(amount, ...)
+					local wear = shindo.Wear
+					if not hub.Running or wear >= 1 or type(amount) ~= "number" then return own(amount, ...) end
+					if wear <= 0 then return end
+					return own(amount * wear, ...)
+				end)
 			end
 		end
-		table.clear(moved)
 	end
-	local function applyBlocks(c)
-		local object = c and c:FindFirstChild("blockbreaker")
-		local folder = c and c:FindFirstChild("gunfolder")
-		if object and folder then
-			object.Parent = folder
-			moved[object] = c
-		end
+	local function restoreWear()
+		for t, own in pairs(wrapped) do pcall(rawset, t, "increasecooldown", own) end
+		table.clear(wrapped)
 	end
-	hub.Cleanup[#hub.Cleanup + 1] = restoreBlocks
+	hub.Cleanup[#hub.Cleanup + 1] = restoreWear
+	local wearSlider = 100
+	local function setWear()
+		shindo.Wear = shindo.Unbreak and 0 or wearSlider / 100
+		if shindo.Wear < 1 then pcall(applyWear) end
+	end
 	Game:Toggle({ Title = "Unbreakable blocks", Desc = "Ur block can't be broken", Flag = "sh_unbreak", Default = false, Callback = function(v)
 		shindo.Unbreak = v
-		if v then applyBlocks(character()) else restoreBlocks() end
+		setWear()
 	end })
+	Game:Slider({ Title = "Block wear", Desc = "How much of each hit wears down ur block", Flag = "sh_blockwear", Min = 0, Max = 100, Default = 100,
+		Step = 5, Suffix = "%", DependsOn = { Flag = "sh_unbreak", Not = true, Mode = "Hide", Reason = "" },
+		Callback = function(v) wearSlider = v setWear() end })
 
 	-- Bounty alert: a bounty mission on u shows in workspace.missiontypes.currentmissions as text "Locate and execute
 	-- <ur name>" with the hunter in team; u hear of each hunter once (again if they take it again later)
@@ -4358,9 +4398,9 @@ do
 	end)
 
 	hubConnect(LocalPlayer.CharacterAdded, function(c)
-		if not shindo.Unbreak then return end
-		task.wait(2.5)
-		if hub.Running and shindo.Unbreak and character() == c then applyBlocks(c) end
+		if shindo.Wear >= 1 then return end
+		task.wait(2.5)                                           -- (the game requires the new block module first)
+		if hub.Running and shindo.Wear < 1 and character() == c then pcall(applyWear) end
 	end)
 	hubConnect(RunService.Stepped, function()
 		if shindo.NoCombat and LocalPlayer:FindFirstChild("incombat") then LocalPlayer.incombat.Value = false end
