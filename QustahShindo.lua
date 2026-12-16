@@ -3655,6 +3655,7 @@ do
 		local header = tab:FindFirstChild("QustahKendoArts")
 		if not on then
 			if header then header:Destroy() end
+			for _, c in ipairs(tab:GetChildren()) do if c.Name == "QustahKendoSlot" then c:Destroy() end end
 			for object, kept in pairs(kendoKept) do
 				if object.Parent then
 					object.Position, object.Visible = kept.Position, kept.Visible
@@ -3715,12 +3716,23 @@ do
 		header.Text = "[Kendo-Arts]"
 		header.Position = UDim2.new(headers[1].Position.X.Scale, headers[1].Position.X.Offset, at, 0)
 		header.Parent = tab
+		local function slot(i) return UDim2.new(columns[(i - 1) % #columns + 1], 0, first + math.floor((i - 1) / #columns) * step, 0) end
 		for i, b in ipairs(buttons) do
 			keep(b)
-			local column = columns[(i - 1) % #columns + 1]
-			b.Position = UDim2.new(column, 0, first + math.floor((i - 1) / #columns) * step, 0)
+			b.Position = slot(i)
 			b.Visible = true
 			b:SetAttribute("QustahKendoArts", true)
+		end
+		-- the last row filled up with the menu's own empty slots ("num"), as its other sections are
+		local empty = tab:FindFirstChild("num")
+		if empty then
+			for i = #buttons + 1, math.ceil(#buttons / #columns) * #columns do
+				local filler = empty:Clone()
+				filler.Name = "QustahKendoSlot"
+				filler.Position = slot(i)
+				filler.Visible = true
+				filler.Parent = tab
+			end
 		end
 	end
 	local controlOn = true                                        -- (the toggle's default)
