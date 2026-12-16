@@ -3365,17 +3365,17 @@ end
 ----- Farm › Scrolls -----
 -- Sub ability scrolls: the moves of the game's own Sub Abilities menu (Main.ingame.Menu.JutsuTab.<code>, in PlayerGui
 -- or ReplicatedStorage); weapons, bloodline stages and the rest are left out. The game keeps each scroll's spawn in
--- workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM and once PM), location, rarity and drop
--- chance; the ones with no time drop from a boss. GLOBALTIME.globalesttime is the game's own clock (12-hour, no
--- AM/PM; the menu's "EST" text shows the same value). A spawned scroll stays 25 minutes or until the next full hour,
--- whichever comes first (the wiki's spawn list); the ones already over in the current 12-hour round go to their own
--- tab (Passed). Names come from REALNAME (of the code, or of it without its BOSSDROP / unlock part), and "have it"
--- from statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without its BOSSDROP / unlock
--- part). One wide card: Timed / Passed / Boss drops as tables (a dot per row: green out now, orange within 5 minutes,
--- grey later; red in Passed) and Settings: the game's clock, how many u own, the switches, "My time" (the times in the PC's own
--- clock, worked out from how far each one is from the game's clock), the rarity / map filters (timed scrolls only),
--- the category filter (the menu's sections), the "!" with what a move needs (alljutsu.<code>.stats / Story), and the
--- scroll snipe (its loop sits with the Shindo farm code below).
+-- workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM and once PM), location and rarity; only the
+-- timed ones are listed (the ones with no time drop from a boss). GLOBALTIME.globalesttime is the game's own clock
+-- (12-hour, no AM/PM; the menu's "EST" text shows the same value). A spawned scroll stays 25 minutes or until the next
+-- full hour, whichever comes first (the wiki's spawn list); the ones already over in the current 12-hour round go to
+-- their own tab (Passed). Names come from REALNAME (of the code, or of it without its BOSSDROP / unlock part), and
+-- "have it" from statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without its BOSSDROP /
+-- unlock part). One wide card: Timed / Passed as tables (a dot per row: green out now, orange within 5 minutes, grey
+-- later; red in Passed) and Settings: the game's clock, how many u own, the switches, "My time" (the times in the PC's
+-- own clock, worked out from how far each one is from the game's clock), the rarity / map filters, the category filter
+-- (the menu's sections), the "!" with what a move needs (alljutsu.<code>.stats / Story), and the scroll snipe (its loop
+-- sits with the Shindo farm code below).
 do
 	local ScrollPage = Tabs.Farm:Page("Scrolls")
 	local scrolls = { HideOwned = true, Notify = false, NotifyBefore = 5, Life = 25, Told = {}, MyTime = false, MinRarity = 0, Maps = {}, Categories = {} }
@@ -3533,9 +3533,9 @@ do
 		return string.format("%d h %02d min", math.floor(m / 60), m % 60)
 	end
 
-	-- every scroll: timed ones with when they come (or how long one stays), and the boss drops
+	-- the timed scrolls with when they come (or how long one stays); the ones over in this round in passed
 	local function readScrolls()
-		local timed, drops, passed = {}, {}, {}
+		local timed, passed = {}, {}
 		local g = timeFolder()
 		local folder = g and g:FindFirstChild("clienttell")
 		local now = clockMinutes()
@@ -3543,12 +3543,12 @@ do
 		for _, c in ipairs(folder and folder:GetChildren() or {}) do
 			-- sub abilities only (everything if the game's menu is nowhere)
 			if not menuThere or subButton(c.Name) then
-				local loc, rar, pct = c:FindFirstChild("location"), c:FindFirstChild("rarity"), c:FindFirstChild("percentage")
-				local e = { code = c.Name, place = shortPlace(loc and loc.Value), rarity = rar and tonumber(rar.Value), chance = pct and tostring(pct.Value) or "" }
-				e.owned = owned(c.Name)
-				e.category = categoryOf(c.Name)
 				local h, m = tostring(c.Value):match("^(%d+):(%d+)$")
 				if h then
+					local loc, rar = c:FindFirstChild("location"), c:FindFirstChild("rarity")
+					local e = { code = c.Name, place = shortPlace(loc and loc.Value), rarity = rar and tonumber(rar.Value) }
+					e.owned = owned(c.Name)
+					e.category = categoryOf(c.Name)
 					e.time, e.at = c.Value, (tonumber(h) % 12) * 60 + tonumber(m)
 					if now then
 						local since = (now - e.at) % 720
@@ -3558,8 +3558,6 @@ do
 						if not e.left and e.at < now and e.wait > 60 then e.ago = since end
 					end
 					if e.ago then passed[#passed + 1] = e else timed[#timed + 1] = e end
-				else
-					drops[#drops + 1] = e
 				end
 			end
 		end
@@ -3570,16 +3568,11 @@ do
 			if a.wait and b.wait and a.wait ~= b.wait then return a.wait < b.wait end
 			return a.code < b.code
 		end)
-		table.sort(drops, function(a, b)
-			local x, y = tonumber((a.chance:gsub("%%", ""))) or 0, tonumber((b.chance:gsub("%%", ""))) or 0
-			if x ~= y then return x > y end
-			return a.code < b.code
-		end)
 		table.sort(passed, function(a, b)                            -- back soonest first
 			if a.wait ~= b.wait then return a.wait < b.wait end
 			return a.code < b.code
 		end)
-		return timed, drops, now, passed
+		return timed, now, passed
 	end
 	-- "HH:MM" on the PC's own clock, `offset` minutes from now
 	local function localClock(offset)
@@ -3601,25 +3594,19 @@ do
 	-- the menu's sections (more are added as the menu names them)
 	local categoryNames = { "GEN 1 Tailed", "GEN 2 Tailed", "GEN 3 Tailed", "Hidden Technique", "Illusionary", "Medical", "Mode Awakenings",
 		"Race Spec", "Summoning", "Taijutsu Arts", "Vanishing Clones" }
-	local function passes(e, timed)
-		if timed and e.rarity and e.rarity < scrolls.MinRarity then return false end
-		if timed and next(scrolls.Maps) and not scrolls.Maps[e.place] then return false end
+	local function passes(e)
+		if e.rarity and e.rarity < scrolls.MinRarity then return false end
+		if next(scrolls.Maps) and not scrolls.Maps[e.place] then return false end
 		if next(scrolls.Categories) and not scrolls.Categories[e.category or ""] then return false end
 		return true
 	end
-	local function bossOf(e)
-		local boss = e.place:gsub("%s*[Bb]oss [Dd]rop$", ""):gsub("%s*BOSS$", ""):gsub("%s*Drop$", "")
-		return boss ~= "" and boss or "?"
-	end
 
-	-- One wide card: the three lists and the settings as tabs
+	-- One wide card: the two lists and the settings as tabs
 	local listCard = ScrollPage:Card({ Title = "Spawns", Icon = "scroll-text", Wide = true })
-	local listTabs = listCard:Tabs({ "Timed", "Passed", "Boss drops", "Settings" })
+	local listTabs = listCard:Tabs({ "Timed", "Passed", "Settings" })
 	local timeColumns = { "Item", { Title = "Place", Width = 0.22 }, { Title = "Spawn Time", Width = 0.15 }, { Title = "Despawn", Width = 0.15 }, { Title = "Rarity", Width = 0.1 } }
 	local timedList = listTabs.Timed:Table({ Height = 300, Search = true, Sortable = false, Columns = timeColumns, Empty = "No more scrolls this round" })
 	local passedList = listTabs.Passed:Table({ Height = 300, Search = true, Sortable = false, Columns = timeColumns, Empty = "Nothing passed yet this round" })
-	local dropList = listTabs["Boss drops"]:Table({ Height = 300, Search = true, Sortable = false,
-		Columns = { "Item", { Title = "Boss", Width = 0.4 }, { Title = "Chance", Width = 0.15 } }, Empty = "No boss drops" })
 
 	-- Settings: the filters first, then the switches, the clock and the owned count last
 	local settings = listTabs.Settings
@@ -3656,10 +3643,10 @@ do
 	local ownedBar = settings:Progress({ Title = "Owned", Value = 0, Max = 1, Format = function(value, max) return value .. " / " .. max end })
 
 	function refreshLists()
-		local timed, drops, now, passed = readScrolls()
+		local timed, now, passed = readScrolls()
 		if now then clockRow:Set(clockOf(now)) end
 		local have, all = 0, 0
-		for _, list in ipairs({ timed, passed, drops }) do
+		for _, list in ipairs({ timed, passed }) do
 			for _, e in ipairs(list) do
 				all = all + 1
 				if e.owned then have = have + 1 end
@@ -3676,7 +3663,7 @@ do
 		end
 		if added then table.sort(mapNames) mapsDrop:Refresh(mapNames) end
 		local addedCategory = false
-		for _, list in ipairs({ timed, passed, drops }) do
+		for _, list in ipairs({ timed, passed }) do
 			for _, e in ipairs(list) do
 				if e.category and not table.find(categoryNames, e.category) then categoryNames[#categoryNames + 1] = e.category addedCategory = true end
 			end
@@ -3685,7 +3672,7 @@ do
 		local function rows(list, row)
 			local out = {}
 			for _, e in ipairs(list) do
-				if not (scrolls.HideOwned and e.owned) and passes(e, list ~= drops) then out[#out + 1] = row(e) end
+				if not (scrolls.HideOwned and e.owned) and passes(e) then out[#out + 1] = row(e) end
 			end
 			return out
 		end
@@ -3698,7 +3685,6 @@ do
 			local spawn, despawn = timesOf(e)
 			return { nameOf(e.code), e.place, spawn, despawn, e.rarity and ("1/" .. e.rarity) or "?", Dot = "danger", Info = requirementsOf(e.code), Code = e.code }
 		end))
-		dropList:SetItems(rows(drops, function(e) return { nameOf(e.code), bossOf(e), e.chance, Info = requirementsOf(e.code), Code = e.code } end))
 	end
 	loop("Scroll list", 5, whenVisible(listCard.frame, refreshLists))
 
