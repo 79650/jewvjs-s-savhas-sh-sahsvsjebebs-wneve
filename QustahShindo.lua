@@ -8314,6 +8314,88 @@ do
         cardLoop("Movesets", MovesCard, 1, refreshMoveset)
     end
 
+    ----- Loadout › Race: ur race nd its perks, which races u own (statz.unlocked <race>dna; human nd shinobi are
+    -- free), nd the game's own race menu (Main.RaceCustom) to switch between them. Perks as the game's scripts
+    -- apply them; the server decides them from statz.race, nothing here changes them.
+    do
+        local RacePage = Tabs.Loadout:Page("Race", { Compact = true })
+        if placeType == "menu" then RacePage:SetHidden(true) end
+        local raceOrder = { "human", "shinobi", "shark", "snake", "puppet", "celestial" }
+        local freeRaces = { human = true, shinobi = true }
+        local perks = {
+            human = "No perks",
+            shinobi = "Jumps way higher (x2.5 jump power)",
+            shark = "Takes half splash dmg, hits splash x1.5, gets 5% stamina on splash hits, +30 speed on water",
+            snake = "Acid nd poison heal u instead, +25 speed on snake ride",
+            puppet = "Immune to burn",
+            celestial = "Takes a third of blockbreak dmg",
+        }
+        local function title(name)
+            return (name:gsub("^%l", string.upper))
+        end
+        local function raceNow()
+            local s = statz()
+            local race = s and s:FindFirstChild("race")
+            return race and string.lower(tostring(race.Value)) or nil
+        end
+        local function owns(name)
+            if freeRaces[name] then return true end
+            local s = statz()
+            local unlocked = s and s:FindFirstChild("unlocked")
+            return unlocked and unlocked:FindFirstChild(name .. "dna") ~= nil or false
+        end
+
+        local RaceCard = RacePage:Card({ Title = "Race", Icon = "dna", Desc = "Ur race nd what it does" })
+        local raceInfo = RaceCard:Info({ Title = "Race", Value = "-" })
+        local specInfo = RaceCard:Info({ Title = "Race spec", Value = "-" })
+        local perkText = RaceCard:Paragraph({ Title = "Perks", Content = "-" })
+        RaceCard:Button({
+            Title = "Open race menu",
+            Style = "Primary",
+            Callback = function()
+                local main = mainGui()
+                local screen = main and main:FindFirstChild("RaceCustom")
+                if not screen then
+                    notify("Race", "Couldn't find da race menu", "dna", "warning")
+                    return
+                end
+                screen.Visible = true
+            end,
+        })
+
+        local OwnedCard = RacePage:Card({ Title = "Owned", Icon = "list", Side = "Right" })
+        local ownedTable = OwnedCard:Table({
+            Height = 150,
+            Sortable = false,
+            Columns = { "Race", { Title = "Status", Width = 0.4 } },
+            Items = {},
+        })
+
+        local last = ""
+        local function refreshRace()
+            local now = raceNow()
+            local s = statz()
+            local spec = s and s:FindFirstChild("raceespec")
+            raceInfo:Set(now and title(now) or "-")
+            specInfo:Set(spec and (spec.Value and "Unlocked" or "Locked") or "-")
+            specInfo:SetDot(spec and (spec.Value and "success" or "danger") or nil)
+            perkText:Set(now and perks[now] or "-")
+            local rows, parts = {}, {}
+            for i, name in ipairs(raceOrder) do
+                local status = name == now and "Current" or (owns(name) and "Owned" or "Locked")
+                rows[i] = { title(name), status }
+                parts[i] = status
+            end
+            local key = table.concat(parts, ",")
+            if key ~= last then
+                last = key
+                ownedTable:SetItems(rows)
+            end
+        end
+        refreshRace()
+        cardLoop("Race", RaceCard, 2, refreshRace)
+    end
+
     -- (the game changes slots too, e.g. a spin or the 4-hour shop rolling over: read them again now and then)
     task.spawn(function()
         while hub.Running do
