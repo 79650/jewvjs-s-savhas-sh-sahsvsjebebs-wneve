@@ -1155,10 +1155,9 @@ local function installMouseHook()
     return true
 end
 
--- TP Mark: fires the closest TP mark (projectileparent.weewoo) inside the FOV and in click range; with Outside FOV
--- on, the one closest to u in click range, wherever it is. A real left click swings by itself; the key sends that
--- swing first (the game TPs only after one, as with Kunai TP).
-local function clickTPMark(swing)
+-- TP Mark: a left click fires the closest TP mark (projectileparent.weewoo) inside the FOV and in click range; with
+-- Outside FOV on, the one closest to u in click range, wherever it is.
+local function clickTPMark()
     local _, hum, root = getCharacter(LocalPlayer)
     local container = workspace:FindFirstChild("projectileparent")
     if not (root and hum and hum.Health > 0 and container and Camera) then return end
@@ -1180,13 +1179,7 @@ local function clickTPMark(swing)
             end
         end
     end
-    if not (best and fireclickdetector) then return end
-    if swing then
-        combat("mouse1", true)
-        task.wait(0.05)
-        combat("mouse1", false)
-    end
-    pcall(fireclickdetector, best)
+    if best and fireclickdetector then pcall(fireclickdetector, best) end
 end
 
 hubConnect(UserInputService.InputBegan, function(input, processed)
@@ -1195,7 +1188,7 @@ hubConnect(UserInputService.InputBegan, function(input, processed)
         Roll.t = -math.huge                                          -- a new click is a new shot: roll again
     end
     if processed or not settings.SA_TPMark or UserInputService:GetFocusedTextBox() then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then clickTPMark(false) end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then clickTPMark() end
 end)
 
 ----- FOV drawings -----
@@ -1524,7 +1517,7 @@ end
 do
 local Combat = pages.Aim
 -- one Silent Aim card with three tabs: Main (on / off, hit chance, part, priority, spread, hooks), Checks (who and how
--- far) and TP Mark (left click and key)
+-- far) and TP Mark (left click)
 local AimCard = Combat:Card({ Title = "Silent aim", Icon = "pistol", Desc = "Bends ur shots without movin da camera" })
 local aimTabs = AimCard:Tabs({ "Main", "Checks", "TP Mark" })
 local Aim = aimTabs.Main
@@ -1563,14 +1556,9 @@ if not CanHook then mouseHookToggle:Lock("Executor doesn't support hooks") end
 local TPMark = aimTabs["TP Mark"]
 local tpMarkToggle = TPMark:Toggle({ Title = "Left click", Desc = "Left click TPs u to da nearest mark", Flag = "sa_tpmark",
     Default = false, Callback = set("SA_TPMark") })
-local tpMarkKey = TPMark:Keybind({ Title = "Key", Desc = "TPs u to da nearest mark, no click needed", Flag = "sa_tpmarkkey",
-    Pressed = function() task.spawn(clickTPMark, true) end })
 TPMark:Toggle({ Title = "Outside FOV", Desc = "Takes da nearest mark in range even outside ur FOV", Flag = "sa_tpmarkanywhere",
     Default = false, Callback = set("SA_TPMarkAnywhere") })
-if type(fireclickdetector) ~= "function" then
-    tpMarkToggle:Lock("Executor doesn't support fireclickdetector")
-    tpMarkKey:Lock("Executor doesn't support fireclickdetector")
-end
+if type(fireclickdetector) ~= "function" then tpMarkToggle:Lock("Executor doesn't support fireclickdetector") end
 
 local Checks = aimTabs.Checks
 Checks:Toggle({ Title = "Visibility check", Desc = "Skips ppl behind walls", Flag = "sa_vischeck", Default = false, Callback = set("SA_VisCheck") })
