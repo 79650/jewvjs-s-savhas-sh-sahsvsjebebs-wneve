@@ -4307,7 +4307,8 @@ do
 	-- Regen: the module fills the bar back (3 + 0.4 % of max health every 0.4 s) only while u are not blocking
 	-- (combat.deflect). Its fill is the module's own local (returncooldown's upvalue, the max getmax's): with
 	-- debug.getupvalue / setupvalue Qustah adds to it every 0.4 s, while blocking too ("Regen while blocking") and
-	-- faster ("Block regen" 2x adds as much again as the game does), then redraws the bar (the module's barresize).
+	-- faster ("Block regen" 2x adds as much again as the game does) and more often ("Regen tick": a fill every 0.2 s
+	-- instead of the game's 0.4 is twice as fast), then redraws the bar (the module's barresize).
 	shindo.Wear = 1
 	local wrapped = setmetatable({}, { __mode = "k" })           -- module table -> its own increasecooldown
 	local function blockModules(c)
@@ -4359,7 +4360,7 @@ do
 		if shindo.Wear < 1 then pcall(applyWear) end
 	end
 	-- regen
-	shindo.RegenBlocking, shindo.Regen = false, 1
+	shindo.RegenBlocking, shindo.Regen, shindo.RegenTick = false, 1, 0.4
 	local canRegen = type(debug) == "table" and type(debug.getupvalue) == "function" and type(debug.setupvalue) == "function"
 	local function upvalue(fn, index)                            -- (Luau gives the value; plain Lua the name first)
 		local a, b = debug.getupvalue(fn, index)
@@ -4375,7 +4376,7 @@ do
 		return barOf.module
 	end
 	local function regenTick()
-		if not (canRegen and (shindo.RegenBlocking or shindo.Regen > 1)) then return end
+		if not (canRegen and (shindo.RegenBlocking or shindo.Regen > 1 or shindo.RegenTick < 0.4)) then return end
 		local c = character()
 		local t = blockBar(c)
 		local hum = c and c:FindFirstChildOfClass("Humanoid")
@@ -4387,14 +4388,16 @@ do
 		if type(max) ~= "number" then max = 40 + hum.MaxHealth * 0.3 end
 		if type(hp) ~= "number" or hp >= max or rawget(t, "overheat") and t.overheat() then return end
 		local step = 3 + hum.MaxHealth * 0.004
-		local add = deflect.Value and (shindo.RegenBlocking and step * shindo.Regen or 0) or step * (shindo.Regen - 1)
+		-- each tick fills step x Block regen; when u are not blocking the game's own fill (step every 0.4 s) counts
+		local add = deflect.Value and (shindo.RegenBlocking and step * shindo.Regen or 0)
+			or step * shindo.Regen - step * shindo.RegenTick / 0.4
 		if add <= 0 then return end
 		debug.setupvalue(ret, 1, math.min(max, hp + add))
 		local okEnv, fenv = pcall(getfenv, ret)
 		local redraw = okEnv and type(fenv) == "table" and rawget(fenv, "barresize")
 		if type(redraw) == "function" then pcall(redraw) end
 	end
-	loop("Block regen", 0.4, regenTick)
+	loop("Block regen", function() return shindo.RegenTick end, regenTick)
 	Block:Toggle({ Title = "Unbreakable blocks", Desc = "Ur block can't be broken", Flag = "sh_unbreak", Default = false, Callback = function(v)
 		shindo.Unbreak = v
 		setWear()
@@ -4407,9 +4410,13 @@ do
 			Default = false, DependsOn = hideWhenUnbreakable, Callback = function(v) shindo.RegenBlocking = v end })
 		local regenSlider = Block:Slider({ Title = "Block regen", Desc = "How fast ur block fills back", Flag = "sh_blockregenx", Min = 1, Max = 10,
 			Default = 1, Step = 1, Suffix = "x", DependsOn = hideWhenUnbreakable, Callback = function(v) shindo.Regen = v end })
+		local tickSlider = Block:Slider({ Title = "Regen tick", Desc = "How often ur block fills (da game: every 0.4 s)", Flag = "sh_blockregentick",
+			Min = 0.05, Max = 0.4, Default = 0.4, Step = 0.05, Suffix = " s", DependsOn = hideWhenUnbreakable,
+			Callback = function(v) shindo.RegenTick = v end })
 		if not canRegen then
 			regenToggle:Lock("Executor can't edit upvalues")
 			regenSlider:Lock("Executor can't edit upvalues")
+			tickSlider:Lock("Executor can't edit upvalues")
 		end
 		Block:Slider({ Title = "Block HP", Desc = "How many hits ur block takes", Flag = "sh_blockhp", Min = 1, Max = 10, Default = 1, Step = 1,
 			Suffix = "x", DependsOn = hideWhenUnbreakable, Callback = function(v) blockHP = v setWear() end })
