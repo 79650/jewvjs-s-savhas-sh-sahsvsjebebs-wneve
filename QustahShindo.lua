@@ -136,7 +136,10 @@ do
     local source, problems = fetch(
         "https://raw.githubusercontent.com/79650/gwanjkcdsjawbdnjascdas-ui-lib/refs/heads/main/qustah-ui-lib/dist/qustah-ui-lib.lua"
     )
-    local chunk, compileError = source and loadstring(source)
+    local chunk, compileError
+    if source then
+        chunk, compileError = loadstring(source)
+    end
     if not chunk then
         error("[Qustah Shindo] the UI lib could not be loaded: " .. tostring(problems or compileError), 0)
     end
@@ -586,12 +589,13 @@ local safeSize = Vector3.new(85, 2, 85)
 -- R6: half the root + leg height (0.96 + 1.92 = 2.88) · R15: HipHeight + half the root.
 local function rootToFeet(c, r)
     local h = c:FindFirstChildOfClass("Humanoid")
-    local r15 = h and select(
-        2,
-        pcall(function()
+    local r15 = false
+    if h then
+        local ok, isR15 = pcall(function()
             return h.RigType == Enum.HumanoidRigType.R15
         end)
-    ) == true
+        r15 = ok and isR15 == true
+    end
     if r15 and h.HipHeight > 0 then return h.HipHeight + r.Size.Y / 2 end
     local leg = c:FindFirstChild("Left Leg") or c:FindFirstChild("Right Leg")
     if leg and leg:IsA("BasePart") then return r.Size.Y / 2 + leg.Size.Y end
