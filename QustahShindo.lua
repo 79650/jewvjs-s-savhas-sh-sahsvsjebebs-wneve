@@ -195,6 +195,7 @@ local function guardQueue(path, code)
 	return ("if not isfile or isfile(%q) then return end\n%s"):format(path, code)
 end
 local function queueHub()                                       -- re-open the hub after a teleport
+	if env.QustahLoaderQueued then return end                    -- (the loader already does, for every game)
 	if not queue or not (isfile and writefile and delfile) then return end
 	if not queuePermission(hubStopFile, true) or hubQueued then return end
 	local code = reloadSource()

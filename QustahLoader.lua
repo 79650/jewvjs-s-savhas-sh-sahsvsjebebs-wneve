@@ -34,6 +34,19 @@ local function gameHere()
 	return nil
 end
 
+-- after every teleport the loader runs again (once queued per server), so the next place opens its own script; the
+-- scripts' own "re-execute after teleport" stays out of it while this is on (env.QustahLoaderQueued)
+local env = (getgenv and getgenv()) or _G
+local queue = (syn and syn.queue_on_teleport) or queue_on_teleport or (fluxus and fluxus.queue_on_teleport)
+if queue and not env.QustahLoaderQueued then
+	local self = repo .. "QustahLoader.lua"
+	local code = ('local function get(url) local ok, text = pcall(function() return game:HttpGet(url .. "?t=" .. os.time(), true) end) '
+		.. 'if ok and type(text) == "string" and #text > 0 then return text end end\n'
+		.. 'if not game:IsLoaded() then game.Loaded:Wait() end\n'
+		.. 'local source = get(%q) or get(%q) if source then loadstring(source)() end'):format(self, mirrorOf(self))
+	env.QustahLoaderQueued = pcall(queue, code)
+end
+
 local entry = gameHere()
 if not entry then
 	notice("Dis game ain't supported.")
