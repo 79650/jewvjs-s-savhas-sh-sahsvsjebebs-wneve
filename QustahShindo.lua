@@ -4276,10 +4276,13 @@ do
 	local playerTab = playerPage                                      -- Game · NPC kill aura · Scroll snipe, with Misc / Spectate below
 	local shindo = { NoCombat = false, Unbreak = false }
 
-	-- Combat › Defense: disable in combat, immortal, unbreakable blocks / block wear (Auto Perfect Block is added below them, in
-	-- Mechanics); Player › General keeps display rank and anti-AFK (the kill aura is in Farm › Quests › Farm options)
-	local Game = pages.Defense:Card({ Title = "Defense", Icon = "shield-half", Side = "Left" })
-	pages.DefenseCard = Game
+	-- Combat › Defense: one card with two tabs, Block (unbreakable blocks, block wear; Auto Perfect Block is added
+	-- below them, in Mechanics) and Misc (disable in combat, immortal, bounty alert). Player › General keeps display
+	-- rank and anti-AFK (the kill aura is in Farm › Quests › Farm options)
+	local defenseCard = pages.Defense:Card({ Title = "Defense", Icon = "shield-half", Side = "Left" })
+	local defenseTabs = defenseCard:Tabs({ "Block", "Misc" })
+	local Game, Block = defenseTabs.Misc, defenseTabs.Block
+	pages.DefenseBlock = Block
 	local PlayerCard = playerTab:Card({ Title = "Misc", Icon = "smile", Side = "Left" })
 	Game:Toggle({ Title = "Disable in combat", Desc = "Lets u tp / leave mid fight", Flag = "sh_nocombat", Default = false, Callback = function(v) shindo.NoCombat = v end })
 	Game:Toggle({ Title = "Immortal", Desc = "Gets up right away when knocked", Flag = "sh_immortal", Default = false,
@@ -4351,11 +4354,11 @@ do
 		shindo.Wear = shindo.Unbreak and 0 or wearSlider / 100
 		if shindo.Wear < 1 then pcall(applyWear) end
 	end
-	Game:Toggle({ Title = "Unbreakable blocks", Desc = "Ur block can't be broken", Flag = "sh_unbreak", Default = false, Callback = function(v)
+	Block:Toggle({ Title = "Unbreakable blocks", Desc = "Ur block can't be broken", Flag = "sh_unbreak", Default = false, Callback = function(v)
 		shindo.Unbreak = v
 		setWear()
 	end })
-	Game:Slider({ Title = "Block wear", Desc = "How much of each hit wears down ur block", Flag = "sh_blockwear", Min = 0, Max = 100, Default = 100,
+	Block:Slider({ Title = "Block wear", Desc = "How much of each hit wears down ur block", Flag = "sh_blockwear", Min = 0, Max = 100, Default = 100,
 		Step = 5, Suffix = "%", DependsOn = { Flag = "sh_unbreak", Not = true, Mode = "Hide", Reason = "" },
 		Callback = function(v) wearSlider = v setWear() end })
 
@@ -5695,7 +5698,7 @@ do
 	mechCard:Toggle({ Title = "Anti freefall", Desc = "No skydiving state", Flag = "mc_freefall", Default = false, Callback = function(v) setPassive("AntiFreeFall", v) end })
 	mechCard:Toggle({ Title = "Anti mode fly", Desc = "No mode flight", Flag = "mc_modefly", Default = false, Callback = function(v) setPassive("AntiModeFly", v) end })
 	mechCard:Toggle({ Title = "Anti wall walk", Desc = "No wall walkin", Flag = "mc_wallwalk", Default = false, Callback = function(v) setPassive("AntiWallWalk", v) end })
-	pages.DefenseCard:Toggle({ Title = "Auto perfect block", Desc = "Blocks big hits (200K+) by itself", Flag = "mc_perfectblock", Default = false,
+	pages.DefenseBlock:Toggle({ Title = "Auto perfect block", Desc = "Blocks big hits (200K+) by itself", Flag = "mc_perfectblock", Default = false,
 		Callback = function(v) mech.PerfectBlock = v end })
 
 	local resetCard = pages.Defense:Card({ Title = "Auto reset", Icon = "heart", Side = "Right" })
