@@ -232,6 +232,10 @@ def main():
     shindo = read(os.path.join(SCRIPTS, "QustahShindo.lua"))
     shindo = re.sub(r'local rawLink = "[^"]+"', 'local rawLink = "%s"' % links["loader"], shindo, count=1)
     shindo = re.sub(r'local rellLink = "[^"]+"', 'local rellLink = "%s"' % links["rell"], shindo, count=1)
+    # (a Luarmor loader is fetched as it is: no jsDelivr copy, no ?t= cache buster)
+    shindo = replace_once(shindo, "local src = fetch(rellLink)",
+                          "local okRell, src = pcall(function() return game:HttpGet(rellLink, true) end)\n"
+                          "\t\tsrc = okRell and type(src) == \"string\" and #src > 0 and src or nil", "shindo")
     shindo = virtualize_off(shindo, "QustahShindo", extra=("redirect", "handler"))
     shindo = replace_region(shindo, 'local source, problems = fetch("https://raw.githubusercontent.com/79650/gwanjkcdsjawbdnjascdas-ui-lib',
                             "Lib = chunk()", "Lib = " + embedded(lib), "shindo")
@@ -246,6 +250,7 @@ def main():
     rell = read(os.path.join(TESTS, "rellauto"))
     rell = re.sub(r'local scriptUrl = "[^"]+"', 'local scriptUrl = "%s"' % links["rell"], rell, count=1)
     rell = re.sub(r'local mirrorUrl = "[^"]+"', 'local mirrorUrl = "%s"' % links["rell"], rell, count=1)
+    rell = replace_once(rell, "game:HttpGet(url .. '?t=' .. os.time(), true)", "game:HttpGet(url, true)", "rellauto")
     rell = virtualize_off(rell, "rellauto")
 
     bundles = {"QustahShindo.lua": shindo, "QustahRELL.lua": rell}
