@@ -3645,12 +3645,30 @@ do
 	-- the place of their section ([Kendo-Arts]); they still work for those who have them. This puts them back in the
 	-- player's own copy of the Sub Abilities menu (nothing is sent), as their own section right under the first one
 	-- ([Taijutsu-Arts]): the game's header cloned, the rows spaced like the menu's own, and everything below moved
-	-- down to make room (the menu places each thing by hand, no layout). Off puts everything back as it was.
+	-- down to make room (the menu places each thing by hand, no layout). Their moves (alljutsu.subjutsu.<code>) have
+	-- no "type" value, so the menu's Equip card shows "Type:" with nothing after it; a "Kendo" one is added to the
+	-- player's copy, as Taijutsu moves have "Taijutsu". Off puts everything back as it was.
+	local function kendoType(on)
+		local aj = ReplicatedStorage:FindFirstChild("alljutsu")
+		for _, code in ipairs(kendoCodes) do
+			local move = aj and aj:FindFirstChild(code, true)
+			local kind = move and move:FindFirstChild("type")
+			if on and move and not kind then
+				kind = Instance.new("StringValue")
+				kind.Name, kind.Value = "type", "Kendo"
+				kind:SetAttribute("Qustah", true)
+				kind.Parent = move
+			elseif not on and kind and kind:GetAttribute("Qustah") then
+				kind:Destroy()
+			end
+		end
+	end
 	local kendoKept = {}                                         -- what Kendo Arts moved -> its own Position, Visible
 	local function keep(object)
 		if not kendoKept[object] then kendoKept[object] = { Position = object.Position, Visible = object.Visible } end
 	end
 	local function kendoArts(on)
+		kendoType(on)
 		local tab = jutsuTab(LocalPlayer:FindFirstChildOfClass("PlayerGui"))
 		if not tab then return end
 		local header = tab:FindFirstChild("QustahKendoArts")
