@@ -49,18 +49,18 @@ end
 
 local entry = gameHere()
 if not entry then
-	notice("Dis game ain't supported.")
+	notice("This game isn't supported.")
 	return
 end
 local source, problem = fetch(repo .. entry.Script)
 if not source then
-	notice(entry.Name .. ": couldn't get da script (" .. tostring(problem) .. ")")
+	notice(entry.Name .. ": couldn't load the script (" .. tostring(problem) .. ")")
 	return
 end
 local chunk, compileError = loadstring(source, "=" .. entry.Script)
 if not chunk then
-	notice(entry.Name .. ": da script doesn't compile (" .. tostring(compileError) .. ")")
+	notice(entry.Name .. ": the script failed to compile (" .. tostring(compileError) .. ")")
 	return
 end
 local ran, runError = pcall(chunk)
-if not ran then notice(entry.Name .. ": da script stopped with an error (" .. tostring(runError) .. ")") end
+if not ran then notice(entry.Name .. ": the script stopped with an error (" .. tostring(runError) .. ")") end
