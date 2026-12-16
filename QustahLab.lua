@@ -1,6 +1,7 @@
 -- Qustāh · Lab
 -- A test window for features that may go into the Shindo hub later: fly, water walk, an aimed flashstep, the
--- equipped swords' heavy attack (cost, stamina, multiplier, rough damage) and the nearest player's state.
+-- equipped swords' heavy attack (cost, stamina, multiplier, rough damage), a heavy assist that gets the heavy onto
+-- the player u aim at, and the nearest player's state.
 -- Keypad 9 shows / hides the window. Running it again replaces the old one.
 
 local Players = game:GetService("Players")
@@ -151,6 +152,109 @@ local heavyMultipliers = {
     tobirama = { 4.4, "t" },
     Tyngen3staff = { 6.6, "t" },
     whitefang = { 5.2, "t" },
+}
+
+-- How each sword's heavy picks its target on the server (alljutsu.main.nearestplayer):
+--   "aim":   nearestplayer.create - a player within <range> of u, within 25 studs of the line from u towards ur
+--            mouse part (projectileparent.<name>mouse); the default range is 200
+--   "near":  getclosestplayers - the players within <range> of u (some swords then take the one in front of u)
+--   "mouse": no player picked; the heavy flies at ur mouse part
+local heavyTargeting = {
+    BOSSDROPHalloweenSword = { "near", 120 },
+    BOSSDROPNunoboko = { "mouse", 0 },
+    BOSSDROPapolstaff = { "aim", 120 },
+    BOSSDROPfumesword = { "aim", 120 },
+    BOSSDROPhappystaff = { "aim", 120 },
+    BOSSDROPkagokustaff = { "aim", 200 },
+    BOSSDROPkoramasword = { "aim", 300 },
+    BOSSDROPmarudaggers = { "mouse", 0 },
+    BOSSDROPnunchuks = { "aim", 80 },
+    BOSSDROPoctomace = { "aim", 120 },
+    BOSSDROPrenshikisword = { "mouse", 0 },
+    BOSSDROPshieldsword = { "mouse", 0 },
+    BOSSDROPslugstaff = { "mouse", 0 },
+    PIKASWORD = { "near", 70 },
+    SL2asumablade = { "aim", 60 },
+    SL2beesword = { "aim", 50 },
+    SL2flyingraijin = { "aim", 200 },
+    SL2gunbai = { "mouse", 0 },
+    SL2kiba = { "mouse", 0 },
+    SL2nuibari = { "near", 70 },
+    SL2ochosword = { "mouse", 0 },
+    SL2sei = { "mouse", 0 },
+    StormBreaker = { "aim", 200 },
+    Tyngen3staff = { "near", 80 },
+    asumablade = { "aim", 60 },
+    azarashiknife = { "aim", 120 },
+    batarang = { "mouse", 0 },
+    beesword = { "aim", 50 },
+    boneblade = { "mouse", 0 },
+    bonewhip = { "mouse", 0 },
+    bubbleflute = { "mouse", 0 },
+    christmassword = { "aim", 200 },
+    customblade = { "mouse", 0 },
+    customblade2 = { "mouse", 0 },
+    diosenkoblade = { "near", 120 },
+    dunessword = { "mouse", 0 },
+    embersword = { "mouse", 0 },
+    emberswordb = { "mouse", 0 },
+    fan = { "mouse", 0 },
+    flyingraijin = { "aim", 200 },
+    gunbai = { "mouse", 0 },
+    gunbai2 = { "mouse", 0 },
+    hashiramasword = { "mouse", 0 },
+    hazesword = { "mouse", 0 },
+    hidan = { "aim", 60 },
+    hira = { "mouse", 0 },
+    ichigo = { "mouse", 0 },
+    inkart = { "mouse", 0 },
+    kabuto = { "mouse", 0 },
+    katana = { "mouse", 0 },
+    kiba = { "mouse", 0 },
+    kunai = { "mouse", 0 },
+    kunaiblade = { "mouse", 0 },
+    mifune = { "mouse", 0 },
+    monkeystaff = { "mouse", 0 },
+    moonstaff = { "mouse", 0 },
+    nimbussword = { "mouse", 0 },
+    nuibari = { "near", 70 },
+    ochosword = { "mouse", 0 },
+    omoi = { "mouse", 0 },
+    painrod = { "aim", 200 },
+    pikablade = { "aim", 120 },
+    raijinblade = { "near", 120 },
+    renshikisword = { "aim", 200 },
+    renshikisword2 = { "aim", 200 },
+    renshikiswordgold = { "aim", 200 },
+    renshikiswordgold2 = { "aim", 200 },
+    riserblade = { "mouse", 0 },
+    rykanblade = { "near", 120 },
+    samehada = { "mouse", 0 },
+    sandsword = { "mouse", 0 },
+    sasukeb = { "mouse", 0 },
+    sasukeb2 = { "aim", 120 },
+    sasukekusangi = { "mouse", 0 },
+    savblade = { "mouse", 0 },
+    scythenormal = { "aim", 60 },
+    scythenormalb = { "mouse", 0 },
+    sei = { "mouse", 0 },
+    senbon = { "aim", 200 },
+    senbonhaku = { "mouse", 0 },
+    shindairamensword = { "near", 100 },
+    shindairengokusword = { "near", 100 },
+    shindaisword = { "mouse", 0 },
+    shindaiswordSS = { "mouse", 0 },
+    shisui = { "near", 120 },
+    shortscythe = { "aim", 120 },
+    snowflake = { "mouse", 0 },
+    soundflute = { "mouse", 0 },
+    sparkystaff = { "mouse", 0 },
+    spiritstaff = { "aim", 100 },
+    sunstaff = { "mouse", 0 },
+    tentailsword = { "mouse", 0 },
+    thundersword = { "mouse", 0 },
+    tobirama = { "mouse", 0 },
+    whitefang = { "mouse", 0 },
 }
 
 local running = true
@@ -452,6 +556,195 @@ local function refreshHeavy()
     end
 end
 
+----- Combat › Heavy assist: the server picks a heavy's target from where u stand nd where ur mouse part is, so
+-- right before the heavy this puts u in reach of the chosen target (a step like the flashstep), turns u to face it
+-- nd points ur mouse part at it. The target: the player closest to ur cursor on screen (within 150 studs).
+local assist = { On = false, Auto = false, Approach = 8, MaxStep = 40 }
+local Assist =
+    combatPage:Card({ Title = "Heavy assist", Icon = "target", Desc = "Gets ur heavy onto da player u aim at" })
+local swordKind = Assist:Info({ Title = "Right sword picks", Value = "-" })
+local assistStatus = Assist:Label({ Text = "", Dot = "success", AutoHide = true })
+Assist:Toggle({
+    Title = "Enabled",
+    Flag = "lab_assist",
+    Default = false,
+    Callback = function(on)
+        assist.On = on
+    end,
+})
+Assist:Toggle({
+    Title = "Also when a heavy starts",
+    Desc = "For swords that pick their target a bit later",
+    Flag = "lab_assistauto",
+    Default = false,
+    Callback = function(on)
+        assist.Auto = on
+    end,
+})
+Assist:Slider({
+    Title = "Stop this close",
+    Flag = "lab_assistnear",
+    Min = 3,
+    Max = 30,
+    Default = assist.Approach,
+    Step = 1,
+    Suffix = " studs",
+    Callback = function(v)
+        assist.Approach = v
+    end,
+})
+Assist:Slider({
+    Title = "Longest step",
+    Flag = "lab_assiststep",
+    Min = 0,
+    Max = 120,
+    Default = assist.MaxStep,
+    Step = 5,
+    Suffix = " studs",
+    Callback = function(v)
+        assist.MaxStep = v
+    end,
+})
+
+local function equippedHeavy()
+    local s = statz()
+    local swords = s and s:FindFirstChild("sword")
+    local value = swords and swords:FindFirstChild("rightarmsword")
+    local name = value and tostring(value.Value) or ""
+    return name, heavyTargeting[name]
+end
+-- the player whose root is closest to the cursor on screen, within 150 studs of u
+local function aimedPlayer()
+    local root = rootOf(character())
+    local camera = workspace.CurrentCamera
+    if not (root and camera) then return nil end
+    local cursor = UserInputService:GetMouseLocation()
+    local best, bestScore = nil, math.huge
+    for _, other in ipairs(Players:GetPlayers()) do
+        local otherRoot = other ~= player and rootOf(other.Character)
+        local hum = otherRoot and humanoidOf(other.Character)
+        if hum and hum.Health > 0 and (otherRoot.Position - root.Position).Magnitude <= 150 then
+            local screen, onScreen = camera:WorldToViewportPoint(otherRoot.Position)
+            if onScreen then
+                local score = (Vector2.new(screen.X, screen.Y) - cursor).Magnitude
+                if score < bestScore then
+                    best, bestScore = other, score
+                end
+            end
+        end
+    end
+    return best
+end
+local function heavyAssist()
+    if not assist.On then return end
+    local char = character()
+    local root = rootOf(char)
+    local target = aimedPlayer()
+    local targetRoot = target and rootOf(target.Character)
+    if not (root and targetRoot) then
+        assistStatus:Set("No player under ur aim")
+        assistStatus:SetDot("warning")
+        return
+    end
+    local name, kind = equippedHeavy()
+    local range = kind and kind[2] or 0
+    local offset = targetRoot.Position - root.Position
+    local flat = Vector3.new(offset.X, 0, offset.Z)
+    local distance = flat.Magnitude
+    -- step in when the sword picks by distance nd the target is out of reach (or further than asked)
+    local want = kind and kind[1] ~= "mouse" and math.min(assist.Approach, math.max(range - 5, 3)) or nil
+    local stepped = 0
+    if want and distance > want and distance > 0.01 and assist.MaxStep > 0 then
+        local direction = flat.Unit
+        local reach = math.min(distance - want, assist.MaxStep)
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = { char, target.Character, workspace:FindFirstChild("projectileparent") }
+        params.RespectCanCollide = true
+        local hit = workspace:Blockcast(root.CFrame, root.Size * 0.96, direction * reach, params)
+        if hit then reach = math.max(0, hit.Distance - 0.1) end
+        if reach > 0.05 then
+            local from = root.CFrame
+            root.CFrame = from + direction * reach
+            stepped = reach
+            local update = combatOf(char) and combatOf(char):FindFirstChild("update")
+            if update then
+                pcall(function()
+                    update:FireServer("flashstep", { from, root.CFrame })
+                end)
+            end
+        end
+    end
+    -- face the target (some heavies take the player in front of u)
+    local look = Vector3.new(targetRoot.Position.X, root.Position.Y, targetRoot.Position.Z)
+    if (look - root.Position).Magnitude > 0.01 then root.CFrame = CFrame.lookAt(root.Position, look) end
+    -- point the mouse part at the target (the game moves it from ur side; the server reads it)
+    local pp = workspace:FindFirstChild("projectileparent")
+    local mousePart = pp and pp:FindFirstChild(player.Name .. "mouse")
+    if mousePart then
+        pcall(function()
+            mousePart.CFrame = CFrame.new(targetRoot.Position)
+            local mover = mousePart:FindFirstChild("mous")
+            if mover then mover.Position = targetRoot.Position end
+        end)
+    end
+    local left = (Vector3.new(targetRoot.Position.X, 0, targetRoot.Position.Z) - Vector3.new(
+        root.Position.X,
+        0,
+        root.Position.Z
+    )).Magnitude
+    local inReach = not kind or kind[1] == "mouse" or left < range -- (the game checks "< range")
+    assistStatus:Set(
+        string.format(
+            "%s: %s%s",
+            target.DisplayName,
+            stepped > 0 and string.format("stepped %.0f, ", stepped) or "",
+            inReach and string.format("%.0f studs away", left)
+                or string.format("still %.0f away (reach %d)", left, range)
+        )
+    )
+    assistStatus:SetDot(inReach and "success" or "warning")
+    return name
+end
+Assist:Keybind({
+    Title = "Assist key",
+    Desc = "Press it right before ur heavy",
+    Flag = "lab_assistkey",
+    Default = Enum.KeyCode.V,
+    Pressed = heavyAssist,
+})
+
+-- the heavy starting (combat.heavyhit going true): assist again, for heavies that pick their target late
+local watchedHeavy
+local function watchHeavy()
+    local combat = combatOf(character())
+    local heavyhit = combat and combat:FindFirstChild("heavyhit")
+    if heavyhit == watchedHeavy then return end
+    watchedHeavy = heavyhit
+    if heavyhit then
+        connect(heavyhit.Changed, function(on)
+            if running and assist.Auto and on == true and heavyhit == watchedHeavy then pcall(heavyAssist) end
+        end)
+    end
+end
+
+local kindText = {
+    aim = "Player near ur aim (reach %d)",
+    near = "Closest player (reach %d)",
+    mouse = "Ur mouse (no player)",
+}
+local function refreshAssist()
+    watchHeavy()
+    local name, kind = equippedHeavy()
+    if name == "" then
+        swordKind:Set("No sword")
+    elseif not kind then
+        swordKind:Set("Unknown")
+    else
+        swordKind:Set(string.format(kindText[kind[1]], kind[2]))
+    end
+end
+
 ----- Combat › Target: the nearest player's state (health, blocking, ragdoll, stamina, race) -----
 local Target =
     combatPage:Card({ Title = "Nearest player", Icon = "crosshair", Side = "Right", Desc = "Within 150 studs" })
@@ -505,6 +798,7 @@ end
 task.spawn(function()
     while running do
         pcall(refreshHeavy)
+        pcall(refreshAssist)
         pcall(refreshTarget)
         task.wait(0.25)
     end
