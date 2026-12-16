@@ -4303,7 +4303,11 @@ do
 	-- through its increasecooldown(damage), which lowers the bar and, once it is empty, sends combat.update
 	-- "blockbreak" to the server (the game's forced breaks too: they call it with 3,000,000). Its function is
 	-- wrapped in the game's own copy of the module (found in the client's memory, else by require) so each hit counts
-	-- at shindo.Wear (0-1): 0 = Unbreakable, the bar never goes down. The bar stays on screen as usual.
+	-- at shindo.Wear (0-1): Block HP 2x = 0.5, Unbreakable = 0 (the bar never goes down). The bar stays on screen.
+	-- Regen: the module fills the bar back (3 + 0.4 % of max health every 0.4 s) only while u are not blocking
+	-- (combat.deflect). Its fill is the module's own local (returncooldown's upvalue, the max getmax's): with
+	-- debug.getupvalue / setupvalue Qustah adds to it every 0.4 s, while blocking too ("Regen while blocking") and
+	-- faster ("Block regen" 2x adds as much again as the game does), then redraws the bar (the module's barresize).
 	shindo.Wear = 1
 	local wrapped = setmetatable({}, { __mode = "k" })           -- module table -> its own increasecooldown
 	local function blockModules(c)
@@ -4349,18 +4353,66 @@ do
 		table.clear(wrapped)
 	end
 	hub.Cleanup[#hub.Cleanup + 1] = restoreWear
-	local wearSlider = 100
+	local blockHP = 1
 	local function setWear()
-		shindo.Wear = shindo.Unbreak and 0 or wearSlider / 100
+		shindo.Wear = shindo.Unbreak and 0 or 1 / blockHP
 		if shindo.Wear < 1 then pcall(applyWear) end
 	end
+	-- regen
+	shindo.RegenBlocking, shindo.Regen = false, 1
+	local canRegen = type(debug) == "table" and type(debug.getupvalue) == "function" and type(debug.setupvalue) == "function"
+	local function upvalue(fn, index)                            -- (Luau gives the value; plain Lua the name first)
+		local a, b = debug.getupvalue(fn, index)
+		if type(a) == "string" and b ~= nil then return b end
+		return a
+	end
+	local barOf = { character = nil, module = nil, at = -math.huge }  -- the block bar module, looked up once per body
+	local function blockBar(c)
+		if barOf.character == c and barOf.module then return barOf.module end
+		if barOf.character == c and os.clock() - barOf.at < 3 then return nil end
+		barOf.character, barOf.at = c, os.clock()
+		barOf.module = blockModules(c)[1]
+		return barOf.module
+	end
+	local function regenTick()
+		if not (canRegen and (shindo.RegenBlocking or shindo.Regen > 1)) then return end
+		local c = character()
+		local t = blockBar(c)
+		local hum = c and c:FindFirstChildOfClass("Humanoid")
+		local deflect = c and c:FindFirstChild("combat") and c.combat:FindFirstChild("deflect")
+		local ret, getmax = t and rawget(t, "returncooldown"), t and rawget(t, "getmax")
+		if not (ret and hum and deflect and hum.Health > 0) then return end
+		local hp = upvalue(ret, 1)
+		local max = getmax and upvalue(getmax, 3)
+		if type(max) ~= "number" then max = 40 + hum.MaxHealth * 0.3 end
+		if type(hp) ~= "number" or hp >= max or rawget(t, "overheat") and t.overheat() then return end
+		local step = 3 + hum.MaxHealth * 0.004
+		local add = deflect.Value and (shindo.RegenBlocking and step * shindo.Regen or 0) or step * (shindo.Regen - 1)
+		if add <= 0 then return end
+		debug.setupvalue(ret, 1, math.min(max, hp + add))
+		local okEnv, fenv = pcall(getfenv, ret)
+		local redraw = okEnv and type(fenv) == "table" and rawget(fenv, "barresize")
+		if type(redraw) == "function" then pcall(redraw) end
+	end
+	loop("Block regen", 0.4, regenTick)
 	Block:Toggle({ Title = "Unbreakable blocks", Desc = "Ur block can't be broken", Flag = "sh_unbreak", Default = false, Callback = function(v)
 		shindo.Unbreak = v
 		setWear()
 	end })
-	Block:Slider({ Title = "Block wear", Desc = "How much of each hit wears down ur block", Flag = "sh_blockwear", Min = 0, Max = 100, Default = 100,
-		Step = 5, Suffix = "%", DependsOn = { Flag = "sh_unbreak", Not = true, Mode = "Hide", Reason = "" },
-		Callback = function(v) wearSlider = v setWear() end })
+	-- (Auto perfect block comes next, from Mechanics; the regen switch and the sliders after it, at the bottom)
+	pages.BlockSliders = function()
+		local regenToggle = Block:Toggle({ Title = "Regen while blocking", Desc = "Ur block fills back even while u hold it", Flag = "sh_blockregen",
+			Default = false, Callback = function(v) shindo.RegenBlocking = v end })
+		local regenSlider = Block:Slider({ Title = "Block regen", Desc = "How fast ur block fills back", Flag = "sh_blockregenx", Min = 1, Max = 10,
+			Default = 1, Step = 1, Suffix = "x", Callback = function(v) shindo.Regen = v end })
+		if not canRegen then
+			regenToggle:Lock("Executor can't edit upvalues")
+			regenSlider:Lock("Executor can't edit upvalues")
+		end
+		Block:Slider({ Title = "Block HP", Desc = "How many hits ur block takes", Flag = "sh_blockhp", Min = 1, Max = 10, Default = 1, Step = 1,
+			Suffix = "x", DependsOn = { Flag = "sh_unbreak", Not = true, Mode = "Hide", Reason = "" },
+			Callback = function(v) blockHP = v setWear() end })
+	end
 
 	-- Bounty alert: a bounty mission on u shows in workspace.missiontypes.currentmissions as text "Locate and execute
 	-- <ur name>" with the hunter in team; u hear of each hunter once (again if they take it again later)
@@ -5700,6 +5752,7 @@ do
 	mechCard:Toggle({ Title = "Anti wall walk", Desc = "No wall walkin", Flag = "mc_wallwalk", Default = false, Callback = function(v) setPassive("AntiWallWalk", v) end })
 	pages.DefenseBlock:Toggle({ Title = "Auto perfect block", Desc = "Blocks big hits (200K+) by itself", Flag = "mc_perfectblock", Default = false,
 		Callback = function(v) mech.PerfectBlock = v end })
+	pages.BlockSliders()
 
 	local resetCard = pages.Defense:Card({ Title = "Auto reset", Icon = "heart", Side = "Right" })
 	resetCard:Toggle({ Title = "Auto reset at low HP", Desc = "Resets at da hp u pick", Flag = "mc_lowhp", Default = false, Callback = function(v) mech.LowHP = v end })
