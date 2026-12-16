@@ -2815,7 +2815,7 @@ do
 	end)
 
 	-- Like DogeHub's "Quests" page: Auto Farm · Configurations · Boss Farm Settings
-	local autoFarmCard = QuestPage:Card({ Title = "Auto farm", Icon = "scroll-text" })
+	local autoFarmCard = QuestPage:Card({ Title = "Auto farm", Icon = "robot" })
 	local function farmToggle(card, title, key, desc)
 		card:Toggle({ Title = title, Desc = desc, Flag = "farm_" .. key:lower(), Default = false, Callback = function(on)
 			if on ~= farm[key] then if on then platformOn() else platformOff() end end
