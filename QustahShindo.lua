@@ -937,11 +937,7 @@ local function isVisible(plr, char, part)
 end
 
 ----- Silent Aim: target selection -----
--- OnMark: ur real cursor points near one of ur own TP / kunai marks. The game sends where the cursor points
--- (combat.update "fixmouse") and the mark skill TPs u only when that is near the mark, so the aim leaves the cursor
--- alone then.
-local Silent = { Target = nil, Hooked = false, OnMark = false }
-local cursorOnMark                                               -- (below, next to the frame loop)
+local Silent = { Target = nil, Hooked = false }
 local CanHook = typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" and typeof(checkcaller) == "function"
 local RandomPick = {}
 
@@ -1103,7 +1099,6 @@ local function installNamecallHook()
     local function redirect(self)
         local target = Silent.Target
         if not (hub.Running and settings.SA_Enabled and target and Camera and self == Camera) or checkcaller() then return end
-        if Silent.OnMark then return end                         -- (ur cursor is on ur mark: the mark skill needs it)
         local method = getnamecallmethod()
         if (method ~= "ScreenPointToRay" and method ~= "ViewportPointToRay") or not roll() then return end
         local position = aimPoint(target)
@@ -1148,7 +1143,7 @@ local function installMouseHook()
     if state.handler and state.owner == hub then return true end
     local function handler(key)
         local target = Silent.Target
-        if not (hub.Running and settings.SA_Enabled and settings.SA_MouseHook and target and Camera) or Silent.OnMark or not roll() then return nil end
+        if not (hub.Running and settings.SA_Enabled and settings.SA_MouseHook and target and Camera) or not roll() then return nil end
         if key == "Target" then return target.Part end
         local pos = aimPoint(target)
         local look = pos - Camera.CFrame.Position
@@ -2503,31 +2498,6 @@ local function safe(tag, fn, ...)
     return ok
 end
 
--- is the real cursor pointing within markReach studs of one of ur own marks (projectileparent.weewoo)?
-local markReach = 25
-local markParams = RaycastParams.new()
-markParams.FilterType = Enum.RaycastFilterType.Exclude
-cursorOnMark = function()
-    local pp = workspace:FindFirstChild("projectileparent")
-    if not pp then return false end
-    local marks = {}
-    for _, mark in ipairs(pp:GetChildren()) do
-        local owner = mark.Name == "weewoo" and mark:FindFirstChild("owner")
-        local who = owner and owner:IsA("ObjectValue") and owner.Value
-        if who and (who == LocalPlayer.Character or who == LocalPlayer) and mark:IsA("BasePart") then marks[#marks + 1] = mark.Position end
-    end
-    if #marks == 0 then return false end
-    local cursor = UserInputService:GetMouseLocation()
-    local ray = Camera:ViewportPointToRay(cursor.X, cursor.Y)    -- (ours: the aim hook leaves it alone)
-    markParams.FilterDescendantsInstances = { LocalPlayer.Character }
-    local hit = workspace:Raycast(ray.Origin, ray.Direction * 2000, markParams)
-    local point = hit and hit.Position or ray.Origin + ray.Direction * 2000
-    for _, pos in ipairs(marks) do
-        if (point - pos).Magnitude <= markReach then return true end
-    end
-    return false
-end
-
 hubConnect(RunService.RenderStepped, function()
     if not hub.Running then return end
     drawings.Frame += 1
@@ -2541,10 +2511,8 @@ hubConnect(RunService.RenderStepped, function()
         local ok, target = pcall(findTarget)
         Silent.Target = ok and target or nil
         if not ok then hubError("Silent Aim", target) end
-        local okMark, onMark = pcall(cursorOnMark)
-        Silent.OnMark = okMark and onMark or false
     else
-        Silent.Target, Silent.OnMark = nil, false
+        Silent.Target = nil
     end
     if Render.Available then                                     -- no Drawing API: nothing can be drawn
         safe("FOV", updateGlobal)                                -- FOV circle and target line (Combat)
