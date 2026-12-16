@@ -2,10 +2,10 @@
 
     python3 tools/bundle.py [out_dir]          (default: dist/)
 
-Each bundle embeds what its script downloads today (the UI lib; for Shindo also shindo/esp.lua and
-shindo/teleports.lua) and wraps the code that runs every frame or on every hooked call in LPH_NO_VIRTUALIZE, so
-Luraph leaves it out of its VM (see docs.luarmor.net, "Insane Optimization Tricks & LPH Macro Usage"). The links
-the scripts re-queue after a teleport come from tools/bundle.json.
+Each bundle embeds what its script downloads today (the UI lib; for Shindo also shindo/esp.lua, shindo/teleports.lua
+and Auto Spin RELL) and wraps the code that runs every frame or on every hooked call in LPH_NO_VIRTUALIZE, so Luraph
+leaves it out of its VM (see docs.luarmor.net, "Insane Optimization Tricks & LPH Macro Usage"). The loader
+link the hub re-queues after a teleport comes from tools/bundle.json.
 """
 import json
 import os
@@ -229,14 +229,31 @@ def main():
     links = json.loads(read(os.path.join(HERE, "bundle.json")))
     lib = virtualize_off(read(LIB), "lib")
 
+    # Auto Spin RELL rides inside the Shindo bundle as source text: the hub runs it with loadstring and hands the
+    # text over in env.QustahRELLSource, and RELL queues that text for the rejoin after each rollback (a queued
+    # script runs alone, so RELL keeps no LPH_NO_VIRTUALIZE of its own)
+    rell = read(os.path.join(TESTS, "rellauto"))
+    rell = replace_region(rell, "-- the raw link of this script", '@main/rellauto"\n',
+                          "-- queued again before every rollback (its text, from env.QustahRELLSource), so it starts again by itself\n"
+                          "-- after the rejoin (no autoexec needed)\n", "rellauto")
+    rell = replace_once(rell, "if queue and not stopped and not env.RELL_NOQUEUE then",
+                        "if queue and not stopped and not env.RELL_NOQUEUE and type(env.QustahRELLSource) == \"string\" then", "rellauto")
+    rell = replace_region(rell, ".. \"local function get(url)", "or get('\" .. mirrorUrl .. \"'))()\")",
+                          ".. \"local source = \" .. string.format(\"%q\", env.QustahRELLSource) .. \"\\n\"\n"
+                          "\t\t\t\t\t.. \"local env = (getgenv and getgenv()) or _G env.QustahRELLSource = source loadstring(source)()\")",
+                          "rellauto")
+    if "scriptUrl" in rell or "mirrorUrl" in rell:
+        raise SystemExit("[rellauto] still uses its raw link")
+    level = next(n for n in range(1, 10) if "]" + "=" * n + "]" not in rell)
+
     shindo = read(os.path.join(SCRIPTS, "QustahShindo.lua"))
     shindo = re.sub(r'local rawLink = "[^"]+"', 'local rawLink = "%s"' % links["loader"], shindo, count=1)
-    shindo = re.sub(r'local rellLink = "[^"]+"', 'local rellLink = "%s"' % links["rell"], shindo, count=1)
-    # (a Luarmor loader is fetched as it is: no jsDelivr copy, no ?t= cache buster)
     shindo = replace_once(shindo, "local src = fetch(rellLink)",
-                          "local okRell, src = pcall(function() return game:HttpGet(rellLink, true) end)\n"
-                          "\t\tsrc = okRell and type(src) == \"string\" and #src > 0 and src or nil", "shindo")
+                          "env.QustahRELLSource = rellSource\n\t\tlocal src = rellSource", "shindo")
+    shindo = replace_once(shindo, '"Couldn\'t download the script (raw GitHub and jsDelivr)"', '"Couldn\'t start the script"', "shindo")
     shindo = virtualize_off(shindo, "QustahShindo", extra=("redirect", "handler"))
+    shindo = re.sub(r'local rellLink = "[^"]+"',
+                    lambda _: "local rellSource = [%s[\n%s]%s]" % ("=" * level, rell, "=" * level), shindo, count=1)
     shindo = replace_region(shindo, 'local source, problems = fetch("https://raw.githubusercontent.com/79650/gwanjkcdsjawbdnjascdas-ui-lib',
                             "Lib = chunk()", "Lib = " + embedded(lib), "shindo")
     files = {name: virtualize_off(read(os.path.join(TESTS, "shindo", name)), name) for name in ("esp.lua", "teleports.lua")}
@@ -247,13 +264,7 @@ def main():
                             "if not chunk then error(err, 0) end", "local chunk = shindoChunks[name]", "shindo")
     shindo = re.sub(r'local shindoFiles = "[^"]+"\n', "", shindo, count=1)
 
-    rell = read(os.path.join(TESTS, "rellauto"))
-    rell = re.sub(r'local scriptUrl = "[^"]+"', 'local scriptUrl = "%s"' % links["rell"], rell, count=1)
-    rell = re.sub(r'local mirrorUrl = "[^"]+"', 'local mirrorUrl = "%s"' % links["rell"], rell, count=1)
-    rell = replace_once(rell, "game:HttpGet(url .. '?t=' .. os.time(), true)", "game:HttpGet(url, true)", "rellauto")
-    rell = virtualize_off(rell, "rellauto")
-
-    bundles = {"QustahShindo.lua": shindo, "QustahRELL.lua": rell}
+    bundles = {"QustahShindo.lua": shindo}
     for name in ("QustahTargetAssist.lua", "QustahMinigames.lua"):
         src = virtualize_off(read(os.path.join(SCRIPTS, name)), name)
         bundles[name] = replace_region(src, "local libSources = {", "local Lib = loadLib()", "local Lib = " + embedded(lib), name)
@@ -264,9 +275,6 @@ def main():
         with open(os.path.join(out, name), "w", encoding="utf-8") as f:
             f.write(header(src))
         print("%s: %d lines" % (name, src.count("\n") + 2))
-    for key in ("loader", "rell"):
-        if "SCRIPT_ID" in links[key]:
-            print("note: bundle.json %s is still a placeholder" % key)
 
 
 if __name__ == "__main__":
