@@ -838,7 +838,7 @@ local settings = {
     SA_InfRange = false,                                             -- Parvus-style ScreenPointToRay (see the hook)
     SA_VisCheck = false, SA_MaxDist = 1000,
     SA_Predict = false, SA_PredStrength = 100,
-    SA_TeamCheck = true, SA_Spread = 0, SA_MouseHook = false, SA_TPMark = false,
+    SA_TeamCheck = true, SA_Spread = 0, SA_MouseHook = false, SA_TPMark = false, SA_TPMarkAnywhere = false,
     -- fov
     FOV_Show = true, FOV_Radius = 120, FOV_Sides = 64, FOV_Thick = 1, FOV_Color = rgb(1, 1, 1), FOV_Alpha = 0,
     FOV_Filled = false, FOV_FillColor = Color3.new(1, 1, 1), FOV_FillOpacity = 0.25, FOV_Origin = "Mouse", FOV_TargetLine = false,
@@ -1155,22 +1155,29 @@ local function installMouseHook()
     return true
 end
 
--- TP Mark: fires the closest TP mark (projectileparent.weewoo) inside the FOV and in click range. A real left click
--- swings by itself; the key sends that swing first (the game TPs only after one, as with Kunai TP).
+-- TP Mark: fires the closest TP mark (projectileparent.weewoo) inside the FOV and in click range; with Outside FOV
+-- on, the one closest to u in click range, wherever it is. A real left click swings by itself; the key sends that
+-- swing first (the game TPs only after one, as with Kunai TP).
 local function clickTPMark(swing)
     local _, hum, root = getCharacter(LocalPlayer)
     local container = workspace:FindFirstChild("projectileparent")
     if not (root and hum and hum.Health > 0 and container and Camera) then return end
     local origin = fovOrigin()
-    local best, limit = nil, settings.FOV_Radius
+    local anywhere = settings.SA_TPMarkAnywhere
+    local best, limit = nil, anywhere and math.huge or settings.FOV_Radius
     for _, object in ipairs(container:GetChildren()) do
         local click = object.Name == "weewoo" and object:FindFirstChild("clickpart")
         click = click and click:FindFirstChild("CLICKPART")
         local detector = click and click:FindFirstChildOfClass("ClickDetector")
-        if detector and click:IsA("BasePart") and (click.Position - root.Position).Magnitude <= detector.MaxActivationDistance then
-            local sp, on = toScreen(click.Position)
-            local d = (sp - origin).Magnitude
-            if on and d < limit then best, limit = detector, d end
+        local away = detector and click:IsA("BasePart") and (click.Position - root.Position).Magnitude
+        if away and away <= detector.MaxActivationDistance then
+            if anywhere then
+                if away < limit then best, limit = detector, away end
+            else
+                local sp, on = toScreen(click.Position)
+                local d = (sp - origin).Magnitude
+                if on and d < limit then best, limit = detector, d end
+            end
         end
     end
     if not (best and fireclickdetector) then return end
@@ -1554,10 +1561,12 @@ local mouseHookToggle = Aim:Toggle({ Title = "Mouse hit hook", Desc = "For skill
 if not CanHook then mouseHookToggle:Lock("Executor doesn't support hooks") end
 
 local TPMark = aimTabs["TP Mark"]
-local tpMarkToggle = TPMark:Toggle({ Title = "Left click", Desc = "Left click TPs u to da nearest mark in ur FOV", Flag = "sa_tpmark",
+local tpMarkToggle = TPMark:Toggle({ Title = "Left click", Desc = "Left click TPs u to da nearest mark", Flag = "sa_tpmark",
     Default = false, Callback = set("SA_TPMark") })
-local tpMarkKey = TPMark:Keybind({ Title = "Key", Desc = "TPs u to da nearest mark in ur FOV, no click needed", Flag = "sa_tpmarkkey",
+local tpMarkKey = TPMark:Keybind({ Title = "Key", Desc = "TPs u to da nearest mark, no click needed", Flag = "sa_tpmarkkey",
     Pressed = function() task.spawn(clickTPMark, true) end })
+TPMark:Toggle({ Title = "Outside FOV", Desc = "Takes da nearest mark in range even outside ur FOV", Flag = "sa_tpmarkanywhere",
+    Default = false, Callback = set("SA_TPMarkAnywhere") })
 if type(fireclickdetector) ~= "function" then
     tpMarkToggle:Lock("Executor doesn't support fireclickdetector")
     tpMarkKey:Lock("Executor doesn't support fireclickdetector")
