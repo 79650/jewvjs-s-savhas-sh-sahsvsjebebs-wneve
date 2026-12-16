@@ -3420,12 +3420,14 @@ do
 		return jutsuTab(LocalPlayer:FindFirstChildOfClass("PlayerGui")) or jutsuTab(ReplicatedStorage)
 	end
 	-- the menu's button for a spawn entry (for the code, or the move it stands for); a hidden button is a move the
-	-- game has taken out (the element swords), so it does not count, nor does one Kendo Arts below shows again
+	-- game has taken out, so it does not count, except the five Kendo Arts moves (hidden, still in the game: see
+	-- Kendo Arts below)
+	local kendoCodes = { "swordair", "swordflame", "swordliquid", "swordshock", "swordstone" }
 	local function subButton(code)
 		local tab = subMenu()
 		local button = tab and (tab:FindFirstChild(code) or tab:FindFirstChild(baseCode(code)))
-		local shown = button and button:IsA("GuiObject") and button.Visible and not button:GetAttribute("QustahKendoArts")
-		return shown and button or nil
+		if not (button and button:IsA("GuiObject")) then return nil end
+		return (button.Visible or table.find(kendoCodes, button.Name)) and button or nil
 	end
 	local function owned(code)
 		local st = statz()
@@ -3644,7 +3646,6 @@ do
 	-- player's own copy of the Sub Abilities menu (nothing is sent), as their own section right under the first one
 	-- ([Taijutsu-Arts]): the game's header cloned, the rows spaced like the menu's own, and everything below moved
 	-- down to make room (the menu places each thing by hand, no layout). Off puts everything back as it was.
-	local controlCodes = { "swordair", "swordflame", "swordliquid", "swordshock", "swordstone" }
 	local kendoKept = {}                                         -- what Kendo Arts moved -> its own Position, Visible
 	local function keep(object)
 		if not kendoKept[object] then kendoKept[object] = { Position = object.Position, Visible = object.Visible } end
@@ -3659,14 +3660,13 @@ do
 			for object, kept in pairs(kendoKept) do
 				if object.Parent then
 					object.Position, object.Visible = kept.Position, kept.Visible
-					object:SetAttribute("QustahKendoArts", nil)
 				end
 			end
 			kendoKept = {}
 			return
 		end
 		local buttons = {}
-		for _, code in ipairs(controlCodes) do
+		for _, code in ipairs(kendoCodes) do
 			local b = tab:FindFirstChild(code)
 			if b and b:IsA("GuiObject") then buttons[#buttons + 1] = b end
 		end
@@ -3680,7 +3680,7 @@ do
 		-- half a button are one row / column)
 		local ys, xs, heights, widths, headers = {}, {}, {}, {}, {}
 		for _, c in ipairs(tab:GetChildren()) do
-			if c:IsA("ImageButton") and c.Visible and not table.find(controlCodes, c.Name) then
+			if c:IsA("ImageButton") and c.Visible and not table.find(kendoCodes, c.Name) then
 				ys[#ys + 1], xs[#xs + 1] = c.Position.Y.Scale, c.Position.X.Scale
 				heights[#heights + 1], widths[#widths + 1] = c.Size.Y.Scale, c.Size.X.Scale
 			elseif c:IsA("TextLabel") and c.Name == "amt" and tostring(c.Text):match("^%[.+%]$") then
@@ -3717,7 +3717,7 @@ do
 		local lastRow = first + (math.ceil(#buttons / #columns) - 1) * step
 		local shift = lastRow + (at - above) - at
 		for _, c in ipairs(tab:GetChildren()) do
-			if c:IsA("GuiObject") and not table.find(controlCodes, c.Name) and c.Position.Y.Scale >= at - 1e-6 then
+			if c:IsA("GuiObject") and not table.find(kendoCodes, c.Name) and c.Position.Y.Scale >= at - 1e-6 then
 				keep(c)
 				c.Position = UDim2.new(c.Position.X.Scale, c.Position.X.Offset, c.Position.Y.Scale + shift, c.Position.Y.Offset)
 			end
@@ -3732,7 +3732,6 @@ do
 			keep(b)
 			b.Position = slot(i)
 			b.Visible = true
-			b:SetAttribute("QustahKendoArts", true)
 		end
 		-- two of the menu's own empty slots ("num") after the last move, as its other sections have
 		local empty = tab:FindFirstChild("num")
