@@ -838,7 +838,7 @@ local settings = {
     SA_InfRange = false,                                             -- Parvus-style ScreenPointToRay (see the hook)
     SA_VisCheck = false, SA_MaxDist = 1000,
     SA_Predict = false, SA_PredStrength = 100,
-    SA_TeamCheck = true, SA_Spread = 0, SA_MouseHook = false, SA_TPMark = false,
+    SA_TeamCheck = true, SA_Spread = 0, SA_MouseHook = false, SA_TPMark = false, SA_TPMarkSlot = "T",
     -- fov
     FOV_Show = true, FOV_Radius = 120, FOV_Sides = 64, FOV_Thick = 1, FOV_Color = rgb(1, 1, 1), FOV_Alpha = 0,
     FOV_Filled = false, FOV_FillColor = Color3.new(1, 1, 1), FOV_FillOpacity = 0.25, FOV_Origin = "Mouse", FOV_TargetLine = false,
@@ -1155,30 +1155,50 @@ local function installMouseHook()
     return true
 end
 
--- TP Mark: fires a TP mark (projectileparent.weewoo) in click range. A left click takes the one closest to the FOV
--- centre (inside the FOV); the key takes the one closest to u, wherever it is on screen.
-local function clickTPMark(nearest)
+-- TP Mark: a left click fires the closest TP mark (projectileparent.weewoo) inside the FOV and in click range
+local function clickTPMark()
     local _, hum, root = getCharacter(LocalPlayer)
     local container = workspace:FindFirstChild("projectileparent")
     if not (root and hum and hum.Health > 0 and container and Camera) then return end
     local origin = fovOrigin()
-    local best, limit = nil, nearest and math.huge or settings.FOV_Radius
+    local best, limit = nil, settings.FOV_Radius
     for _, object in ipairs(container:GetChildren()) do
         local click = object.Name == "weewoo" and object:FindFirstChild("clickpart")
         click = click and click:FindFirstChild("CLICKPART")
         local detector = click and click:FindFirstChildOfClass("ClickDetector")
-        local away = detector and click:IsA("BasePart") and (click.Position - root.Position).Magnitude
-        if away and away <= detector.MaxActivationDistance then
-            if nearest then
-                if away < limit then best, limit = detector, away end
-            else
-                local sp, on = toScreen(click.Position)
-                local d = (sp - origin).Magnitude
-                if on and d < limit then best, limit = detector, d end
-            end
+        if detector and click:IsA("BasePart") and (click.Position - root.Position).Magnitude <= detector.MaxActivationDistance then
+            local sp, on = toScreen(click.Position)
+            local d = (sp - origin).Magnitude
+            if on and d < limit then best, limit = detector, d end
         end
     end
     if best and fireclickdetector then pcall(fireclickdetector, best) end
+end
+
+-- TP Mark key: the mark skill TPs u when the game's cursor (combat.update "fixmouse", sent every 0.1 s) is on ur mark
+-- as its key goes down, and attacks otherwise. So the key tells the game ur cursor is on ur nearest mark and presses
+-- the skill's slot key (SA_TPMarkSlot) in the same moment.
+local function markSkillTP()
+    local _, hum, root = getCharacter(LocalPlayer)
+    local container = workspace:FindFirstChild("projectileparent")
+    if not (root and hum and hum.Health > 0 and container) then return end
+    local best, limit = nil, math.huge
+    for _, mark in ipairs(container:GetChildren()) do
+        local owner = mark.Name == "weewoo" and mark:IsA("BasePart") and mark:FindFirstChild("owner")
+        local who = owner and owner:IsA("ObjectValue") and owner.Value
+        if who and (who == LocalPlayer.Character or who == LocalPlayer) then
+            local away = (mark.Position - root.Position).Magnitude
+            if away < limit then best, limit = mark, away end
+        end
+    end
+    if not best then return end
+    local key = settings.SA_TPMarkSlot:lower()
+    local at = CFrame.new(best.Position)
+    combat("fixmouse", at)
+    combat("key", key)
+    task.wait(0.08)                                              -- (held about as long as a tap)
+    combat("fixmouse", at)
+    combat("key", key .. "end")
 end
 hubConnect(UserInputService.InputBegan, function(input, processed)
     if not hub.Running then return end
@@ -1186,7 +1206,7 @@ hubConnect(UserInputService.InputBegan, function(input, processed)
         Roll.t = -math.huge                                          -- a new click is a new shot: roll again
     end
     if processed or not settings.SA_TPMark or UserInputService:GetFocusedTextBox() then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then clickTPMark(false) end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then clickTPMark() end
 end)
 
 ----- FOV drawings -----
@@ -1554,12 +1574,11 @@ if not CanHook then mouseHookToggle:Lock("Executor doesn't support hooks") end
 local TPMark = aimTabs["TP Mark"]
 local tpMarkToggle = TPMark:Toggle({ Title = "Left click", Desc = "Left click TPs u to da nearest mark in ur FOV", Flag = "sa_tpmark",
     Default = false, Callback = set("SA_TPMark") })
-local tpMarkKey = TPMark:Keybind({ Title = "Key", Desc = "TPs u to da nearest mark in range", Flag = "sa_tpmarkkey",
-    Pressed = function() clickTPMark(true) end })
-if type(fireclickdetector) ~= "function" then
-    tpMarkToggle:Lock("Executor doesn't support fireclickdetector")
-    tpMarkKey:Lock("Executor doesn't support fireclickdetector")
-end
+if type(fireclickdetector) ~= "function" then tpMarkToggle:Lock("Executor doesn't support fireclickdetector") end
+TPMark:Keybind({ Title = "Key", Desc = "TPs u to ur nearest mark, wherever u look", Flag = "sa_tpmarkkey",
+    Pressed = function() task.spawn(markSkillTP) end })
+TPMark:Dropdown({ Title = "Skill slot", Desc = "Da slot ur mark skill is in", Flag = "sa_tpmarkslot", Default = "T",
+    Items = { "R", "T", "Y", "F", "G", "H", "Z", "C", "Q", "E", "V", "B", "N" }, Callback = set("SA_TPMarkSlot") })
 
 local Checks = aimTabs.Checks
 Checks:Toggle({ Title = "Visibility check", Desc = "Skips ppl behind walls", Flag = "sa_vischeck", Default = false, Callback = set("SA_VisCheck") })
