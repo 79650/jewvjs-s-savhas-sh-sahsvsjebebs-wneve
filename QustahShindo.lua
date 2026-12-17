@@ -3455,8 +3455,8 @@ do
                 DependsOn = { Flag = "p_zoom", Mode = "Hide", Reason = "" },
                 Callback = set("MaxZoom"),
             })
-            -- FPS cap through the executor's setfpscap (0 = no cap); "Default" puts Roblox's 60 back if Qustah changed it.
-            -- "Low FPS in background" caps at 15 while the Roblox window is not focused, then puts the chosen cap back
+            -- FPS cap through the executor's setfpscap (0 = no cap); "Default" changes nothing. "Low FPS in background"
+            -- caps at 15 while the Roblox window is not focused, then puts the chosen cap back (Roblox's 60 with "Default")
             local fpsCaps, fpsCapped = { Unlimited = 0 }, false
             local fpsItems = { "Default" }
             for _, n in ipairs({ 75, 100, 165, 200, 280, 300, 360, 480, 500, 540, 600, 720 }) do
@@ -3464,18 +3464,18 @@ do
                 fpsItems[#fpsItems + 1] = tostring(n)
             end
             fpsItems[#fpsItems + 1] = "Unlimited"
-            local fps = { choice = "Default", unfocused = false, lowInBackground = false }
+            local fps = { choice = "Default", unfocused = false, lowInBackground = false, background = false }
             local function applyFps()
                 if not setfpscap then return end
-                local want = fpsCaps[fps.choice]
-                if fps.lowInBackground and fps.unfocused then want = 15 end
+                local background = fps.lowInBackground and fps.unfocused
+                local want = background and 15 or fpsCaps[fps.choice]
                 if want then
                     pcall(setfpscap, want)
                     fpsCapped = true
-                elseif fpsCapped then
+                elseif fps.background then
                     pcall(setfpscap, 60)
-                    fpsCapped = false
                 end
+                fps.background = background
             end
             local function needCap(name)
                 notify(name, "Ur executor has no setfpscap", "triangle-alert", "warning")
