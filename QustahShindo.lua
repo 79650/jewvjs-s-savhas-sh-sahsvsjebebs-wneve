@@ -3455,8 +3455,9 @@ do
                 DependsOn = { Flag = "p_zoom", Mode = "Hide", Reason = "" },
                 Callback = set("MaxZoom"),
             })
-            -- FPS cap through the executor's setfpscap (0 = no cap); "Default" changes nothing. "Low FPS in background"
-            -- caps at 15 while the Roblox window is not focused, then puts the chosen cap back (Roblox's 60 with "Default")
+            -- FPS cap through the executor's setfpscap (0 = no cap); "Default" keeps the Roblox menu's Maximum Frame Rate
+            -- (UserGameSettings.FramerateCap, read where the executor can; 60, Roblox's default, where it can't). "Low FPS
+            -- in background" caps at 15 while the Roblox window is not focused, then puts the chosen cap back
             local fpsCaps, fpsCapped = { Unlimited = 0 }, false
             local fpsItems = { "Default" }
             for _, n in ipairs({ 75, 100, 165, 200, 280, 300, 360, 480, 500, 540, 600, 720 }) do
@@ -3465,6 +3466,13 @@ do
             end
             fpsItems[#fpsItems + 1] = "Unlimited"
             local fps = { choice = "Default", unfocused = false, lowInBackground = false, background = false }
+            local function menuCap()
+                local ok, cap = pcall(function()
+                    return UserSettings():GetService("UserGameSettings").FramerateCap
+                end)
+                cap = ok and tonumber(cap)
+                return (cap and cap > 0) and cap or 60
+            end
             local function applyFps()
                 if not setfpscap then return end
                 local background = fps.lowInBackground and fps.unfocused
@@ -3472,8 +3480,9 @@ do
                 if want then
                     pcall(setfpscap, want)
                     fpsCapped = true
-                elseif fps.background then
-                    pcall(setfpscap, 60)
+                elseif fps.background or fpsCapped then
+                    pcall(setfpscap, menuCap())
+                    fpsCapped = false
                 end
                 fps.background = background
             end
@@ -3524,7 +3533,7 @@ do
                 end,
             })
             hub.Cleanup[#hub.Cleanup + 1] = function()
-                if fpsCapped and setfpscap then pcall(setfpscap, 60) end
+                if fpsCapped and setfpscap then pcall(setfpscap, menuCap()) end
                 if renderOff then pcall(RunService.Set3dRenderingEnabled, RunService, true) end
             end
         end
