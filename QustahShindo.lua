@@ -9386,23 +9386,10 @@ do
         end
     end
     local fixStarters = {
-        -- Lighter lightning bolts: every lightning jutsu (chidori stream, lightning streams, renshiki...) draws its bolts
-        -- with ReplicatedStorage.LightningBolt, which moves each bolt's parts UpdateRate (30) times a second; at 15
-        -- they cost half, the bolts move a little choppier
-        boltRate = function(state)
-            local boltModule = ReplicatedStorage:FindFirstChild("LightningBolt")
-            local bolts = boltModule and moduleTable(boltModule, "new", "UpdateRate")
-            if not bolts then
-                notify("Lighter lightning bolts", "Couldn't find da lightning bolt script", "triangle-alert", "warning")
-                return
-            end
-            local original = rawget(bolts, "UpdateRate")
-            bolts.UpdateRate = math.min(original or 30, 15)
-            state.restore = function()
-                bolts.UpdateRate = original
-            end
-        end,
-        -- Lightning mode, Thor and Thor Shiver: each module's make() swapped for the lighter one
+        -- Lightning bolt fix: Shock Cloak (lightningmode), Thor and Thor Shiver get the lighter make(), and every
+        -- lightning jutsu (chidori stream, lightning streams, renshiki...) draws its bolts with
+        -- ReplicatedStorage.LightningBolt, which moves each bolt's parts UpdateRate (30) times a second: at 15 they
+        -- cost half, the bolts move a little choppier
         lightningFix = function(state)
             local scripts = LocalPlayer:FindFirstChild("PlayerScripts")
             local effects = scripts and scripts:FindFirstChild("EFFECTS")
@@ -9428,14 +9415,17 @@ do
                     t.make = build(module)
                 end
             end
-            if next(swapped) == nil then
-                notify("Lightning modes fix", "Couldn't find da mode scripts", "triangle-alert", "warning")
+            local rate = bolts and rawget(bolts, "UpdateRate")
+            if bolts then bolts.UpdateRate = math.min(rate or 30, 15) end
+            if next(swapped) == nil and not bolts then
+                notify("Lightning bolt fix", "Couldn't find da lightning scripts", "triangle-alert", "warning")
                 return
             end
             state.restore = function()
                 for t, original in pairs(swapped) do
                     t.make = original
                 end
+                if bolts then bolts.UpdateRate = rate end
             end
         end,
         susanooFix = function(state, alive)
@@ -9612,8 +9602,7 @@ do
     local fixCard = GraphicsPage:Card({ Title = "FPS drop fixes", Icon = "fan", Side = "Right" })
     for _, item in ipairs({
         { "susanooFix", "Susanoo FPS fix", "Full susanoo npcs (boss farm skips em too)" },
-        { "lightningFix", "Lightning modes FPS fix", "Lightning mode nd thor: fewer bolts, no lights" },
-        { "boltRate", "Lighter lightning bolts", "Every lightning jutsu, a bit choppier" },
+        { "lightningFix", "Lightning bolt fix", "Shock Cloak, thor nd lightning jutsus" },
         { "satoriFix", "Clone FPS fix", "Character clones: satori, genjutsus, clone jutsus" },
         { "hideEffects", "Hide effect parts", "Jutsu nd combo effects, others' too" },
         { "disableClouds", "Disable clouds", "Clouds nd sky" },
