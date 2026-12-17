@@ -3455,17 +3455,18 @@ do
                 DependsOn = { Flag = "p_zoom", Mode = "Hide", Reason = "" },
                 Callback = set("MaxZoom"),
             })
-            -- FPS cap through the executor's setfpscap (0 = no cap); "Default" keeps the Roblox menu's Maximum Frame Rate
-            -- (UserGameSettings.FramerateCap, read where the executor can; 60, Roblox's default, where it can't). "Low FPS
-            -- in background" caps at 15 while the Roblox window is not focused, then puts the chosen cap back
-            local fpsCaps, fpsCapped = { Unlimited = 0 }, false
+            -- FPS cap through the executor's setfpscap (0 = no cap). "Default" applies the Roblox menu's Maximum Frame Rate
+            -- (UserGameSettings.FramerateCap; 60 where the executor can't read it): Roblox sometimes drops to 60 on its own
+            -- whatever the menu says, so the cap is checked again every 2 s (getfpscap) and when the menu value changes.
+            -- "Low FPS in background" caps at 15 while the Roblox window is not focused, then puts the chosen cap back
+            local fpsCaps = { Unlimited = 0 }
             local fpsItems = { "Default" }
             for _, n in ipairs({ 75, 100, 165, 200, 280, 300, 360, 480, 500, 540, 600, 720 }) do
                 fpsCaps[tostring(n)] = n
                 fpsItems[#fpsItems + 1] = tostring(n)
             end
             fpsItems[#fpsItems + 1] = "Unlimited"
-            local fps = { choice = "Default", unfocused = false, lowInBackground = false, background = false }
+            local fps = { choice = "Default", unfocused = false, lowInBackground = false, nextCheck = 0 }
             local function menuCap()
                 local ok, cap = pcall(function()
                     return UserSettings():GetService("UserGameSettings").FramerateCap
@@ -3473,18 +3474,12 @@ do
                 cap = ok and tonumber(cap)
                 return (cap and cap > 0) and cap or 60
             end
+            local function targetFps()
+                if fps.lowInBackground and fps.unfocused then return 15 end
+                return fpsCaps[fps.choice] or menuCap()
+            end
             local function applyFps()
-                if not setfpscap then return end
-                local background = fps.lowInBackground and fps.unfocused
-                local want = background and 15 or fpsCaps[fps.choice]
-                if want then
-                    pcall(setfpscap, want)
-                    fpsCapped = true
-                elseif fps.background or fpsCapped then
-                    pcall(setfpscap, menuCap())
-                    fpsCapped = false
-                end
-                fps.background = background
+                if setfpscap then pcall(setfpscap, targetFps()) end
             end
             local function needCap(name)
                 notify(name, "Ur executor has no setfpscap", "triangle-alert", "warning")
@@ -3513,11 +3508,23 @@ do
             })
             hubConnect(UserInputService.WindowFocusReleased, function()
                 fps.unfocused = true
-                applyFps()
+                if fps.lowInBackground then applyFps() end
             end)
             hubConnect(UserInputService.WindowFocused, function()
                 fps.unfocused = false
-                applyFps()
+                if fps.lowInBackground then applyFps() end
+            end)
+            pcall(function()
+                local gameSettings = UserSettings():GetService("UserGameSettings")
+                hubConnect(gameSettings:GetPropertyChangedSignal("FramerateCap"), function()
+                    if fps.choice == "Default" then applyFps() end
+                end)
+            end)
+            hubConnect(RunService.Heartbeat, function()
+                if not (setfpscap and getfpscap) or os.clock() < fps.nextCheck then return end
+                fps.nextCheck = os.clock() + 2
+                local ok, current = pcall(getfpscap)
+                if ok and tonumber(current) and current ~= targetFps() then applyFps() end
             end)
             -- Disable 3D render: RunService:Set3dRenderingEnabled(false); the world stops drawing (the hub stays), the
             -- game keeps running
@@ -3533,7 +3540,7 @@ do
                 end,
             })
             hub.Cleanup[#hub.Cleanup + 1] = function()
-                if fpsCapped and setfpscap then pcall(setfpscap, menuCap()) end
+                if setfpscap then pcall(setfpscap, menuCap()) end
                 if renderOff then pcall(RunService.Set3dRenderingEnabled, RunService, true) end
             end
         end
