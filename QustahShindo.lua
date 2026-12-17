@@ -9194,10 +9194,15 @@ do
     ----- FPS drop fixes -----
     -- Nothing is destroyed: objects are lifted out of the game (and put back) or have Enabled switched off (and back).
     local fixes = {}
+    -- (transient: what it hides goes away by itself, so the list holds it weakly and lets the game's own removal free
+    -- it; a long session of clone spam would otherwise keep every clone in memory)
+    local transientFixes = { satoriFix = true, hideEffects = true }
+    local fixOptions = { keepNear = false }
     local function fixState(name)
         local state = fixes[name]
         if not state then
-            state = { links = {}, hidden = {}, props = {} }
+            local weak = transientFixes[name] and { __mode = "k" } or nil
+            state = { links = {}, hidden = setmetatable({}, weak), props = setmetatable({}, weak) }
             fixes[name] = state
         end
         return state
@@ -9236,7 +9241,7 @@ do
         for object, entry in pairs(state.props) do
             if entry.link then entry.link:Disconnect() end
             pcall(function()
-                object.Enabled = entry.value
+                object[entry.property or "Enabled"] = entry.value
             end)
         end
         for object, home in pairs(state.hidden) do
@@ -9322,6 +9327,64 @@ do
             end)
         end
     end
+    -- Thor and Thor Shiver (PlayerScripts.EFFECTS.thormodelightning / thormodelightning2): while a character's
+    -- combat.KG.currentkg is "thor" / "thorshiver", every 0.3 s a 7-piece neon bolt (the module's Cylinder) is drawn
+    -- from by the root and shrunk away over 10 frames. The fix: the same bolt every 0.6 s with 3 pieces
+    local function thorMake(module, kg, color)
+        return function(character)
+            task.spawn(function()
+                local root = character:WaitForChild("HumanoidRootPart", 10)
+                local folder = workspace:FindFirstChild("ClientEffects")
+                local template = module:FindFirstChild("Cylinder")
+                local function active()
+                    local combat = character:FindFirstChild("combat")
+                    local kgFolder = combat and combat:FindFirstChild("KG")
+                    local current = kgFolder and kgFolder:FindFirstChild("currentkg")
+                    return root and folder and template and character.Parent and current and current.Value == kg
+                end
+                while active() do
+                    task.wait(0.6)
+                    if not active() then break end
+                    local start = root.CFrame * CFrame.new(math.random(-2, 2), math.random(-2, 2), math.random(-2, 2))
+                    local toward = start
+                        * CFrame.Angles(math.random(-3, 3), math.random(1, 8) * math.pi / 4, 0)
+                        * CFrame.new(0, 0, -120)
+                    local aim = CFrame.new(start.Position, toward.Position)
+                    task.spawn(function()
+                        local pieces, last, width = {}, nil, 0.1
+                        for step = 1, 4 do
+                            width += 0.1
+                            local point = step == 1 and aim
+                                or aim * CFrame.new(math.random(-1, 1), math.random(-1, 1), -step)
+                            if last then
+                                local length = (last.Position - point.Position).Magnitude
+                                local piece = template:Clone()
+                                piece.Color, piece.Transparency = color, 0
+                                piece.Anchored, piece.CanCollide = true, false
+                                piece.Size = Vector3.new(width, length, width)
+                                piece.CFrame = CFrame.new(last.Position, point.Position)
+                                    * CFrame.new(0, 0, -length / 2)
+                                    * CFrame.Angles(math.pi / 2, 0, 0)
+                                piece.Parent = folder
+                                pieces[#pieces + 1] = piece
+                            end
+                            last = point
+                            task.wait()
+                        end
+                        for _ = 1, 10 do
+                            task.wait()
+                            for _, piece in ipairs(pieces) do
+                                piece.Size += Vector3.new(-0.05, 0, -0.05)
+                            end
+                        end
+                        for _, piece in ipairs(pieces) do
+                            piece:Destroy()
+                        end
+                    end)
+                end
+            end)
+        end
+    end
     local fixStarters = {
         -- Lighter lightning bolts: every lightning jutsu (chidori stream, lightning streams, renshiki...) draws its bolts
         -- with ReplicatedStorage.LightningBolt, which moves each bolt's parts UpdateRate (30) times a second; at 15
@@ -9339,21 +9402,40 @@ do
                 bolts.UpdateRate = original
             end
         end,
+        -- Lightning mode, Thor and Thor Shiver: each module's make() swapped for the lighter one
         lightningFix = function(state)
             local scripts = LocalPlayer:FindFirstChild("PlayerScripts")
             local effects = scripts and scripts:FindFirstChild("EFFECTS")
-            local module = effects and effects:FindFirstChild("lightningmode")
             local boltModule = ReplicatedStorage:FindFirstChild("LightningBolt")
-            local modeTable = module and moduleTable(module, "make")
             local bolts = boltModule and moduleTable(boltModule, "new", "UpdateRate")
-            if not (modeTable and bolts) then
-                notify("Lightning mode fix", "Couldn't find da lightning mode script", "triangle-alert", "warning")
+            local swaps = {
+                lightningmode = bolts and function(module)
+                    return lightningMake(module, bolts)
+                end,
+                thormodelightning = function(module)
+                    return thorMake(module, "thor", Color3.fromRGB(94, 218, 255))
+                end,
+                thormodelightning2 = function(module)
+                    return thorMake(module, "thorshiver", Color3.fromRGB(107, 87, 255))
+                end,
+            }
+            local swapped = {}
+            for name, build in pairs(swaps) do
+                local module = effects and effects:FindFirstChild(name)
+                local t = module and moduleTable(module, "make")
+                if t then
+                    swapped[t] = rawget(t, "make")
+                    t.make = build(module)
+                end
+            end
+            if next(swapped) == nil then
+                notify("Lightning modes fix", "Couldn't find da mode scripts", "triangle-alert", "warning")
                 return
             end
-            local original = rawget(modeTable, "make")
-            modeTable.make = lightningMake(module, bolts)
             state.restore = function()
-                modeTable.make = original
+                for t, original in pairs(swapped) do
+                    t.make = original
+                end
             end
         end,
         susanooFix = function(state, alive)
@@ -9389,25 +9471,56 @@ do
                     hideObject(state, object)
                 end
             end
-            watch(state.links, "Satori fix", workspace.DescendantAdded, check)
+            watch(state.links, "Clone fix", workspace.DescendantAdded, check)
             sliced(workspace:GetDescendants(), check, alive)
         end,
-        disableEffects = function(state, alive)
+        -- Hide effect parts: every client effect goes to workspace.ClientEffects. Parts there are hidden through
+        -- LocalTransparencyModifier (the game's tweens of Transparency keep working, nothing is moved), particle
+        -- emitters through a clear Transparency (Emit bursts too), lights, beams and trails switched off. "Keep
+        -- effects near me" leaves what starts within 25 studs of u. Turned off, what is still there comes back.
+        hideEffects = function(state, alive)
+            local nearMe = fixOptions.keepNear
+            local function positionOf(object)
+                local node = object
+                while node and node ~= workspace do
+                    if node:IsA("BasePart") then return node.Position end
+                    if node:IsA("Attachment") then return node.WorldPosition end
+                    if node:IsA("Model") then
+                        local ok, pivot = pcall(node.GetPivot, node)
+                        if ok then return pivot.Position end
+                    end
+                    node = node.Parent
+                end
+            end
             local function check(object)
-                if object:IsA("BasePart") then hideObject(state, object) end
+                if nearMe then
+                    local root = rootPart()
+                    local at = positionOf(object)
+                    if root and at and (at - root.Position).Magnitude <= 25 then return end
+                end
+                if object:IsA("BasePart") then
+                    state.props[object] =
+                        { property = "LocalTransparencyModifier", value = object.LocalTransparencyModifier }
+                    object.LocalTransparencyModifier = 1
+                elseif object:IsA("ParticleEmitter") then
+                    state.props[object] = { property = "Transparency", value = object.Transparency }
+                    object.Transparency = NumberSequence.new(1)
+                elseif object:IsA("Light") or object:IsA("Beam") or object:IsA("Trail") then
+                    state.props[object] = { property = "Enabled", value = object.Enabled }
+                    object.Enabled = false
+                end
             end
             local function bind(folder)
-                watch(state.links, "Disable effects", folder.DescendantAdded, check)
+                watch(state.links, "Hide effect parts", folder.DescendantAdded, function(object)
+                    pcall(check, object)
+                end)
                 sliced(folder:GetDescendants(), check, alive)
             end
-            local scripts = LocalPlayer:FindFirstChild("PlayerScripts")
-            local folder = scripts and scripts:FindFirstChild("EFFECTS")
+            local folder = workspace:FindFirstChild("ClientEffects")
             if folder then bind(folder) end
-            if scripts then
-                watch(state.links, "Disable effects", scripts.ChildAdded, function(object)
-                    if object.Name == "EFFECTS" then bind(object) end
-                end)
-            end
+            watch(state.links, "Hide effect parts", workspace.ChildAdded, function(object)
+                if object.Name == "ClientEffects" then bind(object) end
+            end)
         end,
         disableClouds = function(state)
             local terrain = workspace.Terrain
@@ -9499,10 +9612,10 @@ do
     local fixCard = GraphicsPage:Card({ Title = "FPS drop fixes", Icon = "fan", Side = "Right" })
     for _, item in ipairs({
         { "susanooFix", "Susanoo FPS fix", "Full susanoo npcs (boss farm skips em too)" },
-        { "lightningFix", "Lightning mode FPS fix", "Fewer bolts, no lights" },
+        { "lightningFix", "Lightning modes FPS fix", "Lightning mode nd thor: fewer bolts, no lights" },
         { "boltRate", "Lighter lightning bolts", "Every lightning jutsu, a bit choppier" },
-        { "satoriFix", "Satori FPS fix", "Removes satori clones" },
-        { "disableEffects", "Disable effects", "Da game's effect parts" },
+        { "satoriFix", "Clone FPS fix", "Character clones: satori, genjutsus, clone jutsus" },
+        { "hideEffects", "Hide effect parts", "Jutsu nd combo effects, others' too" },
         { "disableClouds", "Disable clouds", "Clouds nd sky" },
         { "disableParticles", "Disable particles", "Dust nd black flames" },
     }) do
@@ -9516,6 +9629,17 @@ do
             end,
         })
     end
+    fixCard:Toggle({
+        Title = "Keep effects near me",
+        Desc = "Shows what starts within 25 studs",
+        Flag = "fx_hidenear",
+        Default = false,
+        DependsOn = { Flag = "fx_hideeffects", Mode = "Hide", Reason = "" },
+        Callback = function(on)
+            fixOptions.keepNear = on
+            if fixes.hideEffects then setFix("hideEffects", true) end
+        end,
+    })
     pages.buildCamera(playerPage) -- Camera (FOV, unlock zoom, FPS cap) on Player › General, under Misc
 
     ----- Outfit -----
