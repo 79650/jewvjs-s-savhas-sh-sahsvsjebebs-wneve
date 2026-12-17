@@ -361,6 +361,87 @@ check("Rampant Rhythms", function(r, map)
     r.w(("    Nodes: %d, within 150 st of their base: %d"):format(nodes and #nodes:GetChildren() or 0, near))
     r.w("    keys you press show in the timeline (\"you pressed ...\")")
 end)
+check("Eagle Observation", function(r, map)
+    -- the animals fly by one at a time as a "Clone" model; an eagle has a RightWing, a wolf none
+    r.has("running" .. describe(map:FindFirstChild("running") or map), map:FindFirstChild("running"))
+    local shown = path(map, "Counter", "SGUI", "Count")
+    r.has("Counter.SGUI.Count" .. (shown and describe(shown) or ""), shown)
+    local clone = map:FindFirstChild("Clone")
+    local kind = clone and (clone:FindFirstChild("RightWing", true) and "eagle (RightWing)" or "no RightWing (wolf?)")
+    r.w(kind and ("    Clone now: " .. kind) or "    no Clone right now (one comes at a time)")
+end)
+-- the team fights: teamred / teamblue, a BoolValue per player (true while still in)
+local function teams(r, map)
+    for _, name in ipairs({ "teamred", "teamblue" }) do
+        local side = r.has(name, map:FindFirstChild(name))
+        if side then
+            local mine = side:FindFirstChild(player.Name) and "  (yours)" or ""
+            local values = count(side, function(d) return d.Parent == side and d:IsA("BoolValue") end)
+            r.w(("    %d players, %d BoolValue%s"):format(#side:GetChildren(), values, mine))
+        end
+    end
+end
+check("Castle Clash", teams)
+check("Flintlock Fight", teams)
+check("Freeze Affray", function(r, map)
+    teams(r, map)
+    r.w("    a frozen player's value turns false")
+end)
+check("Juggernaut", function(r)
+    local frame = path(player:FindFirstChildOfClass("PlayerGui"), "JugHealthGUI", "Frame")
+    local label, health = frame and frame:FindFirstChild("Label"), frame and frame:FindFirstChild("Health")
+    r.has("PlayerGui.JugHealthGUI.Frame.Label" .. (label and describe(label) or ""), label)
+    r.has("PlayerGui.JugHealthGUI.Frame.Health" .. (health and describe(health) or ""), health)
+end)
+check("Lane Jumping", function(r, map)
+    local spawns = r.has("carspawns", map:FindFirstChild("carspawns"))
+    if spawns then r.w("    cars now: " .. count(spawns, function(d) return d.Parent == spawns end)) end
+    local goal = path(map, "Goal", "Goal")
+    r.has("Goal.Goal" .. (goal and ("  " .. far(goal)) or ""), goal)
+end)
+check("Train Trouble", function(r, map)
+    -- the posts come and go during the round (leftpost / rightpost): watched in the timeline
+    for _, name in ipairs({ "leftpost", "rightpost" }) do
+        r.w(("    %s now: %d"):format(name, count(map, function(d) return d.Parent == map and d.Name == name end)))
+    end
+    local Lighting = game:GetService("Lighting")
+    r.w(("    fog %d - %d, atmospheres: %d"):format(math.floor(Lighting.FogStart), math.floor(Lighting.FogEnd),
+        count(Lighting, function(d) return d:IsA("Atmosphere") end)))
+end)
+check("Undead Aboard", function(r, map)
+    local zombies = count(map, function(d) return d.Parent == map and d.Name == "Hostile" end)
+    r.has("Hostile models: " .. zombies, zombies > 0)
+    local zombie = map:FindFirstChild("Hostile")
+    if zombie then
+        r.has("Hostile.Humanoid", zombie:FindFirstChildOfClass("Humanoid"))
+        r.has("Hostile.HumanoidRootPart", zombie:FindFirstChild("HumanoidRootPart"))
+        r.has("Hostile.LowerTorso.Root", path(zombie, "LowerTorso", "Root"))
+    end
+end)
+check("Pivot Paintings", function(r, map)
+    local areas = r.has("Areas", map:FindFirstChild("Areas"))
+    local nearest, best = nil, math.huge
+    for _, area in ipairs(areas and areas:GetChildren() or {}) do
+        local distance = tonumber((far(area):match("^%d+"))) or math.huge
+        if distance < best then nearest, best = area, distance end
+    end
+    local tiles = nearest and path(nearest, "D2", "Tiles")
+    r.has("your area's D2.Tiles" .. (nearest and ("  (area " .. nearest.Name .. ", " .. far(nearest) .. ")") or ""), tiles)
+    for i, tile in ipairs(tiles and tiles:GetChildren() or {}) do
+        if i > 4 then r.w("    ... " .. (#tiles:GetChildren() - 4) .. " more tiles") break end
+        local turns = tile:FindFirstChild("rotations", true)
+        r.w(("    %s  rotations%s  ClickDetector %s"):format(tile.Name, turns and describe(turns) or " MISSING",
+            tile:FindFirstChildOfClass("ClickDetector") and "ok" or "MISSING"))
+    end
+end)
+check("Nudge and Budge", function(r, map)
+    r.has("running" .. describe(map:FindFirstChild("running") or map), map:FindFirstChild("running"))
+    local bar = path(player:FindFirstChildOfClass("PlayerGui"), "BarGui")
+    r.has("PlayerGui.BarGui", bar)
+    for _, side in ipairs({ "Left", "Right" }) do
+        r.has("BarGui ... " .. side, bar and bar:FindFirstChild(side, true))
+    end
+end)
 
 -- a line as compared between rounds: its seconds, counts and numbers left out, so a timer or a count isn't "new"
 local function shape(line)
@@ -965,7 +1046,7 @@ end
 local board = gamesPage:Card({ Title = "Games", Wide = true })
 local boardText = board:HeaderText({ Text = "" })
 local table_, progress
--- the games to spy: every minigame without a helper, and with "Helper games" on the 16 with one too
+-- the games to spy: every minigame without a helper, and with "Helper games" on the ones with one too
 local function wanted()
     if not settings.helpers then return targets end
     local list = {}
@@ -1068,7 +1149,7 @@ local controls = livePage:Card({ Title = "Spy", Side = "Right" })
 progress = controls:Progress({ Title = "Games spied", Value = 0, Max = math.max(#targets, 1) })
 controls:Segment({ Title = "Mode", Desc = "Every round spied, a new game asked about, or off", Flag = "mode", Items = { "Auto", "Ask", "Off" },
     Default = "Auto", Callback = function(mode) settings.mode = mode end })
-controls:Toggle({ Title = "Helper games", Desc = "Da 16 wit a helper too, to check dem", Flag = "helpers",
+controls:Toggle({ Title = "Helper games", Desc = "Da " .. #order .. " wit a helper too, to check dem", Flag = "helpers",
     Callback = function(on)
         settings.helpers = on
         if table_ then refreshBoard() end
