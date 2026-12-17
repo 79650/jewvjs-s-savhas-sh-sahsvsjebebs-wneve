@@ -9323,6 +9323,22 @@ do
         end
     end
     local fixStarters = {
+        -- Lighter lightning bolts: every lightning jutsu (chidori stream, lightning streams, renshiki...) draws its bolts
+        -- with ReplicatedStorage.LightningBolt, which moves each bolt's parts UpdateRate (30) times a second; at 15
+        -- they cost half, the bolts move a little choppier
+        boltRate = function(state)
+            local boltModule = ReplicatedStorage:FindFirstChild("LightningBolt")
+            local bolts = boltModule and moduleTable(boltModule, "new", "UpdateRate")
+            if not bolts then
+                notify("Lighter lightning bolts", "Couldn't find da lightning bolt script", "triangle-alert", "warning")
+                return
+            end
+            local original = rawget(bolts, "UpdateRate")
+            bolts.UpdateRate = math.min(original or 30, 15)
+            state.restore = function()
+                bolts.UpdateRate = original
+            end
+        end,
         lightningFix = function(state)
             local scripts = LocalPlayer:FindFirstChild("PlayerScripts")
             local effects = scripts and scripts:FindFirstChild("EFFECTS")
@@ -9484,6 +9500,7 @@ do
     for _, item in ipairs({
         { "susanooFix", "Susanoo FPS fix", "Full susanoo npcs (boss farm skips em too)" },
         { "lightningFix", "Lightning mode FPS fix", "Fewer bolts, no lights" },
+        { "boltRate", "Lighter lightning bolts", "Every lightning jutsu, a bit choppier" },
         { "satoriFix", "Satori FPS fix", "Removes satori clones" },
         { "disableEffects", "Disable effects", "Da game's effect parts" },
         { "disableClouds", "Disable clouds", "Clouds nd sky" },
