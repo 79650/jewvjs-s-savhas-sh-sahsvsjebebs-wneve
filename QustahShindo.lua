@@ -9232,6 +9232,7 @@ do
         if not state then return end
         fixes[name] = nil
         disconnectList(state.links)
+        if state.restore then pcall(state.restore) end
         for object, entry in pairs(state.props) do
             if entry.link then entry.link:Disconnect() end
             pcall(function()
@@ -9255,7 +9256,90 @@ do
             end
         end)
     end
+    -- A loaded ModuleScript's table: found in the client's memory (the game's own copy, by the script its function runs
+    -- in), else by require
+    local function moduleTable(module, key, extra)
+        if getgc then
+            local found
+            pcall(function()
+                for _, t in ipairs(getgc(true)) do
+                    if
+                        type(t) == "table"
+                        and type(rawget(t, key)) == "function"
+                        and (not extra or rawget(t, extra))
+                    then
+                        local ok, env = pcall(getfenv, rawget(t, key))
+                        if ok and type(env) == "table" and rawget(env, "script") == module then
+                            found = t
+                            break
+                        end
+                    end
+                end
+            end)
+            if found then return found end
+        end
+        local ok, t = pcall(require, module)
+        return ok and type(t) == "table" and t or nil
+    end
+    -- Lightning mode (PlayerScripts.EFFECTS.lightningmode): while a character is in it, every 0.2 s its make() draws a
+    -- 20-part LightningBolt (ReplicatedStorage.LightningBolt, parts in workspace.ClientEffects, moved every frame)
+    -- between two random points by the root, with two SpotLights: about 100 neon parts and 10 lights a second for
+    -- each player in the mode. The fix swaps make() for the same look at a third of the rate: a bolt every 0.6 s, 8
+    -- parts, no lights. Modes already running when it is turned on keep the game's loop until they end.
+    local function lightningMake(module, bolts)
+        local purple, cyan = Color3.fromRGB(106, 0, 255), Color3.fromRGB(85, 255, 255)
+        return function(character, mode)
+            task.spawn(function()
+                local root = character:WaitForChild("HumanoidRootPart", 10)
+                local function active()
+                    return root and character:IsDescendantOf(workspace) and mode.Value == "lightningmode"
+                end
+                while active() do
+                    task.wait(0.6)
+                    if not active() then break end
+                    local ends = {}
+                    for i = 1, 2 do
+                        ends[i] = Instance.new("Attachment")
+                        ends[i].Position = Vector3.new(math.random(-3, 3), math.random(-3, 3), math.random(-3, 3))
+                        ends[i].Parent = root
+                    end
+                    pcall(function()
+                        local bolt = bolts.new(ends[1], ends[2], 8)
+                        local beam = module:FindFirstChild("Beam")
+                        if beam then
+                            bolt.CurveSize0, bolt.CurveSize1 = beam.CurveSize0, beam.CurveSize1
+                        end
+                        bolt.PulseSpeed, bolt.PulseLength = 12, 0.5
+                        bolt.Thickness, bolt.FadeLength = 0.2, 0.25
+                        local form = mode:FindFirstChild("form")
+                        bolt.Color = (form and form.Value == 2) and purple or cyan
+                    end)
+                    task.delay(0.5, function()
+                        ends[1]:Destroy()
+                        ends[2]:Destroy()
+                    end)
+                end
+            end)
+        end
+    end
     local fixStarters = {
+        lightningFix = function(state)
+            local scripts = LocalPlayer:FindFirstChild("PlayerScripts")
+            local effects = scripts and scripts:FindFirstChild("EFFECTS")
+            local module = effects and effects:FindFirstChild("lightningmode")
+            local boltModule = ReplicatedStorage:FindFirstChild("LightningBolt")
+            local modeTable = module and moduleTable(module, "make")
+            local bolts = boltModule and moduleTable(boltModule, "new", "UpdateRate")
+            if not (modeTable and bolts) then
+                notify("Lightning mode fix", "Couldn't find da lightning mode script", "triangle-alert", "warning")
+                return
+            end
+            local original = rawget(modeTable, "make")
+            modeTable.make = lightningMake(module, bolts)
+            state.restore = function()
+                modeTable.make = original
+            end
+        end,
         susanooFix = function(state, alive)
             local function check(model)
                 if model.Parent and model:FindFirstChild("fullsusanoo") then
@@ -9399,6 +9483,7 @@ do
     local fixCard = GraphicsPage:Card({ Title = "FPS drop fixes", Icon = "fan", Side = "Right" })
     for _, item in ipairs({
         { "susanooFix", "Susanoo FPS fix", "Full susanoo npcs (boss farm skips em too)" },
+        { "lightningFix", "Lightning mode FPS fix", "Fewer bolts, no lights" },
         { "satoriFix", "Satori FPS fix", "Removes satori clones" },
         { "disableEffects", "Disable effects", "Da game's effect parts" },
         { "disableClouds", "Disable clouds", "Clouds nd sky" },
