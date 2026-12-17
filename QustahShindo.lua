@@ -3533,11 +3533,17 @@ do
                 Callback = set("UnlockZoom"),
             })
             -- FPS cap through the executor's setfpscap (0 = no cap); "Default" puts Roblox's 60 back if Qustah changed it
-            local fpsCaps, fpsCapped = { ["60"] = 60, ["144"] = 144, ["240"] = 240, Unlimited = 0 }, false
+            local fpsCaps, fpsCapped = { Unlimited = 0 }, false
+            local fpsItems = { "Default" }
+            for _, n in ipairs({ 75, 100, 165, 200, 280, 300, 360, 480, 500, 540, 600, 720 }) do
+                fpsCaps[tostring(n)] = n
+                fpsItems[#fpsItems + 1] = tostring(n)
+            end
+            fpsItems[#fpsItems + 1] = "Unlimited"
             Fps:Dropdown({
                 Title = "FPS cap",
                 Flag = "fx_fpscap",
-                Items = { "Default", "60", "144", "240", "Unlimited" },
+                Items = fpsItems,
                 Default = "Default",
                 Callback = function(v)
                     if not setfpscap then
