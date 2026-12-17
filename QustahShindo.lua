@@ -3392,10 +3392,9 @@ do
         })
 
         -- Kunai TP: a kunai code mark is workspace.projectileparent.weewoo (owner: ObjectValue to the thrower's character);
-        -- clicking its clickpart.CLICKPART ClickDetector pulls its owner to it, as clicking it in the game does. The
-        -- key pulls u to ur own mark (and ur squad's with Squad marks on); Auto squad TP takes u to a squad mate's new mark
-        -- the moment it lands. Squads: workspace.VC.currentparties.<party>.p1-p4.
-        local kunai = { Squad = false, AutoSquad = false }
+        -- clicking its clickpart.CLICKPART ClickDetector pulls its owner to it, as clicking it in the game does. Auto
+        -- squad TP takes u to a squad mate's new mark the moment it lands. Squads: workspace.VC.currentparties.<party>.p1-p4.
+        local kunai = { AutoSquad = false }
         local function nameOfValue(v)
             return typeof(v) == "Instance" and v.Name or tostring(v)
         end
@@ -3440,24 +3439,6 @@ do
             combat("mouse1", false)
             return pcall(fireclickdetector, detector)
         end
-        local function kunaiPull()
-            local pp = workspace:FindFirstChild("projectileparent")
-            local own, squad
-            for _, mark in ipairs(pp and pp:GetChildren() or {}) do
-                local owner = markOwner(mark)
-                if owner and isMe(owner) then
-                    own = mark
-                elseif owner and kunai.Squad and inMySquad(owner) then
-                    squad = squad or mark
-                end
-            end
-            local mark = own or squad
-            if mark then
-                pullTo(mark)
-            else
-                notify("Kunai TP", "No kunai mark out", "map-pin")
-            end
-        end
         local seenMarks = setmetatable({}, { __mode = "k" })
         local function watchMarks(pp)
             hubConnect(pp.ChildAdded, function(mark)
@@ -3488,23 +3469,6 @@ do
             end
         end
         local Kunai = moveTab:Card({ Title = "Kunai TP", Icon = "map-pin", Side = "Right" })
-        Kunai:Keybind({
-            Title = "Pull key",
-            Desc = "Pulls u to ur kunai mark",
-            Flag = "mv_kunaikey",
-            Pressed = function()
-                task.spawn(kunaiPull)
-            end,
-        })
-        Kunai:Toggle({
-            Title = "Squad marks",
-            Desc = "Da key also takes ur squad's marks",
-            Flag = "mv_kunaisquad",
-            Default = false,
-            Callback = function(v)
-                kunai.Squad = v
-            end,
-        })
         Kunai:Toggle({
             Title = "Auto squad TP",
             Desc = "Goes to a squad mate's mark when it lands",
@@ -8317,76 +8281,6 @@ do
         end
         refreshMoveset()
         cardLoop("Movesets", MovesCard, 1, refreshMoveset)
-    end
-
-    ----- Loadout › Race: ur race nd its perks, nd which races u own (statz.unlocked <race>dna; human nd shinobi
-    -- are free). Perks as the game's scripts apply them; the server decides them from statz.race, nothing here
-    -- changes them.
-    do
-        local RacePage = Tabs.Loadout:Page("Race", { Compact = true })
-        if placeType == "menu" then RacePage:SetHidden(true) end
-        local raceOrder = { "human", "shinobi", "shark", "snake", "puppet", "celestial" }
-        local freeRaces = { human = true, shinobi = true }
-        local perks = {
-            human = "No perks",
-            shinobi = "Jumps way higher (x2.5 jump power)",
-            shark = "Takes half splash dmg, hits splash x1.5, gets 5% stamina on splash hits, +30 speed on water",
-            snake = "Acid nd poison heal u instead, +25 speed on snake ride",
-            puppet = "Immune to burn",
-            celestial = "Takes a third of blockbreak dmg",
-        }
-        local function title(name)
-            return (name:gsub("^%l", string.upper))
-        end
-        local function raceNow()
-            local s = statz()
-            local race = s and s:FindFirstChild("race")
-            return race and string.lower(tostring(race.Value)) or nil
-        end
-        local function owns(name)
-            if freeRaces[name] then return true end
-            local s = statz()
-            local unlocked = s and s:FindFirstChild("unlocked")
-            return unlocked and unlocked:FindFirstChild(name .. "dna") ~= nil or false
-        end
-
-        local RaceCard = RacePage:Card({ Title = "Race", Icon = "dna", Desc = "Ur race nd what it does" })
-        local raceInfo = RaceCard:Info({ Title = "Race", Value = "-" })
-        local specInfo = RaceCard:Info({ Title = "Race spec", Value = "-" })
-        local perkText = RaceCard:Paragraph({ Title = "Perks", Content = "-" })
-
-        local OwnedCard = RacePage:Card({ Title = "Owned", Icon = "list", Side = "Right" })
-        local ownedTable = OwnedCard:Table({
-            Height = 150,
-            Sortable = false,
-            Columns = { "Race", { Title = "Status", Width = 0.4 } },
-            Items = {},
-        })
-
-        local last = ""
-        local function refreshRace()
-            local now = raceNow()
-            local s = statz()
-            local spec = s and s:FindFirstChild("raceespec")
-            raceInfo:Set(now and title(now) or "-")
-            specInfo:Set(spec and (spec.Value and "Unlocked" or "Locked") or "-")
-            specInfo:SetDot(spec and (spec.Value and "success" or "danger") or nil)
-            specInfo:SetVisible(spec ~= nil) -- (no spec value for this race: no empty "-" row)
-            perkText:Set(now and perks[now] or "-")
-            local rows, parts = {}, {}
-            for i, name in ipairs(raceOrder) do
-                local status = name == now and "Current" or (owns(name) and "Owned" or "Locked")
-                rows[i] = { title(name), status }
-                parts[i] = status
-            end
-            local key = table.concat(parts, ",")
-            if key ~= last then
-                last = key
-                ownedTable:SetItems(rows)
-            end
-        end
-        refreshRace()
-        cardLoop("Race", RaceCard, 2, refreshRace)
     end
 
     -- (the game changes slots too, e.g. a spin or the 4-hour shop rolling over: read them again now and then)
