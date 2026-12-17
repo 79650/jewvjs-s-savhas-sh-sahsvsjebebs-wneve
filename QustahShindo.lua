@@ -2540,7 +2540,7 @@ do
 
         -- Card tabs: ESP (Range / Performance), Elements (Text / Health / Mode) on the left; Preview and Chams (Fill / Outline)
         -- on the right; Target pins below.
-        local General = EspPage:Card({ Title = "ESP", Icon = "brick-wall", Side = "Left" })
+        local General = EspPage:Card({ Title = "ESP", Icon = "user-multiple", Side = "Left" })
         General:Toggle({
             Title = "ESP enabled",
             Desc = "Info over every player",
@@ -2593,7 +2593,7 @@ do
         })
 
         -- player info, health and mode: what the overhead panel shows (drawn by the ESP module)
-        local ElementTabs = EspPage:Card({ Title = "Overhead", Icon = "text-align-start", Side = "Left" })
+        local ElementTabs = EspPage:Card({ Title = "Overhead", Icon = "type", Side = "Left" })
             :Tabs({ "Text", "Health", "Mode" })
         do
             local InfoCard = ElementTabs.Text
@@ -3548,7 +3548,7 @@ do
         })
 
         ----- Player: general -----
-        local Spec = playerPage:Card({ Title = "Spectate", Icon = "video", Side = "Right" })
+        local Spec = playerPage:Card({ Title = "Spectate", Icon = "tv-classic", Side = "Right" })
         local specList = Spec:PlayerList({ Title = "Player", Multi = false, Height = 120 })
         local specRow = Spec:Row({ Widths = { 2, 1 } })
         specRow:Button({
@@ -6318,7 +6318,7 @@ do
     local defenseTabs = defenseCard:Tabs({ "Block", "Misc" })
     local Game, Block = defenseTabs.Misc, defenseTabs.Block
     pages.DefenseBlock = Block
-    local PlayerCard = playerTab:Card({ Title = "Misc", Icon = "smile", Side = "Left" })
+    local PlayerCard = playerTab:Card({ Title = "Misc", Icon = "sliders-tune", Side = "Left" })
     Game:Toggle({
         Title = "Disable in combat",
         Desc = "Lets u tp / leave mid fight",
@@ -7789,7 +7789,7 @@ do
         end,
     })
 
-    local ShopCard = Shop:Card({ Title = "Shop", Icon = "store", Side = "Right", Desc = "On ur screen only" })
+    local ShopCard = Shop:Card({ Title = "Shop", Icon = "cart", Side = "Right", Desc = "On ur screen only" })
     ShopCard:HeaderButton({ Title = "Codes", Callback = showShopCodes })
     ShopCard:HeaderButton({
         Title = "Refresh",
@@ -7893,7 +7893,7 @@ do
     local bagPicks, bagDrops, bagSlotSegs = {}, {}, {}
     local BagPick = BagPage:Card({
         Title = "Equip",
-        Icon = "arrow-left-right",
+        Icon = "backpack",
         Desc = "Pick from ur bag, choose a slot, then Equip",
     })
     BagPick:Segment({
@@ -8099,7 +8099,7 @@ do
             return compared > 0
         end
 
-        local PickCard = MovesetPage:Card({ Title = "Pick player", Icon = "users", Desc = "Whose moveset to show" })
+        local PickCard = MovesetPage:Card({ Title = "Pick player", Icon = "user-rounded", Desc = "Whose moveset to show" })
         local status = PickCard:Label({ Text = "", Dot = "live", AutoHide = true })
         PickCard:PlayerList({
             Multi = false,
