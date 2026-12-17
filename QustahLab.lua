@@ -275,8 +275,9 @@ end)
 
 ----- Puppet jump: the puppet race's air jumps. The game's own (StarterCharacterScripts.Animate): a couple of them,
 -- only while moving, nd none while u are hit ("attacked"), landing, in a slice / heavy (canrunfromslice), canrun,
--- disabled, ragdolled, PlatformStand or wall walking. This one counts its own jumps from the first one in the air,
--- jumps straight up when u stand still, nd can go through those locks. It still needs the puppet race.
+-- disabled, ragdolled, PlatformStand or wall walking. This one counts its own jumps from the first one in the air
+-- (the game's own air jumps get the same push), jumps straight up when u stand still, nd can go through those locks.
+-- It still needs the puppet race.
 local pj =
     { On = false, Count = 5, Speed = 120, Gap = 0.25, IgnoreLocks = true, used = 0, last = -math.huge, gameJumps = 0 }
 local puppetIds = { front = "13193731783", right = "13193698000", left = "13193705218", back = "13193769102" }
@@ -397,6 +398,18 @@ local function playAnimation(animator, id, priority)
     track.Priority = priority
     track:Play()
 end
+-- the push itself: up (1.5x jump power, like the game) nd the way u walk at the set speed
+local function puppetBoost(hum, root)
+    local move = jumpDirection(hum)
+    pj.baseJump = pj.baseJump or hum.JumpPower
+    local v = root.AssemblyLinearVelocity
+    local up = math.max(v.Y, pj.baseJump * 1.5)
+    if move then
+        root.AssemblyLinearVelocity = Vector3.new(move.X * pj.Speed, up, move.Z * pj.Speed)
+    else
+        root.AssemblyLinearVelocity = Vector3.new(v.X, up, v.Z)
+    end
+end
 local function puppetJump(char, hum, root)
     local move, dir = jumpDirection(hum)
     pj.used = pj.used + 1
@@ -405,13 +418,7 @@ local function puppetJump(char, hum, root)
     pj.baseJump = pj.baseJump or hum.JumpPower
     hum.JumpPower = pj.baseJump * 1.5
     hum:ChangeState(Enum.HumanoidStateType.Jumping)
-    local v = root.AssemblyLinearVelocity
-    local up = math.max(v.Y, pj.baseJump * 1.5)
-    if move then
-        root.AssemblyLinearVelocity = Vector3.new(move.X * pj.Speed, up, move.Z * pj.Speed)
-    else
-        root.AssemblyLinearVelocity = Vector3.new(v.X, up, v.Z)
-    end
+    puppetBoost(hum, root)
     local combat = combatOf(char)
     local update = combat and combat:FindFirstChild("update")
     if update then
@@ -464,13 +471,20 @@ connect(UserInputService.JumpRequest, function()
     if not (char and hum and root) or not isPuppet() or not canJump(char, hum, root) then return end
     if pj.used >= pj.Count or os.clock() - pj.last < pj.Gap then return end
     if gameLocked(char, hum) and not pj.IgnoreLocks then return end
-    -- the game may answer this press itself: wait a moment nd only jump when it did not
+    -- the game may answer this press itself (its first air jumps): then its jump just gets our push (same height nd
+    -- speed as the rest), else this one is ours from start to end
     local gameBefore = pj.gameJumps
     pj.pending = true
     task.delay(0.05, function()
         pj.pending = false
-        if not (running and pj.On) or pj.gameJumps ~= gameBefore then return end
-        if character() ~= char or not canJump(char, hum, root) or pj.used >= pj.Count then return end
+        if not (running and pj.On) or character() ~= char then return end
+        if pj.gameJumps ~= gameBefore then
+            if hum.FloorMaterial == Enum.Material.Air then puppetBoost(hum, root) end
+            pjStatus:Set(string.format("Jump %d / %d", pj.used, pj.Count))
+            pjStatus:SetDot("success")
+            return
+        end
+        if not canJump(char, hum, root) or pj.used >= pj.Count then return end
         puppetJump(char, hum, root)
     end)
 end)
