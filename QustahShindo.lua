@@ -2083,7 +2083,7 @@ do
 
         -- Right column: one FOV card with two tabs, Circle (on / off, size, origin) and Style (sides, thickness, colour,
         -- fill with its own colour and opacity, target line). The circle shows while silent aim is on.
-        local FovCard = Combat:Card({ Title = "FOV", Icon = "diameter", Side = "Right" })
+        local FovCard = Combat:Card({ Title = "FOV", Icon = "scope", Side = "Right" })
         local fovTabs = FovCard:Tabs({ "Circle", "Style" })
         local FovStyle = fovTabs.Style
         FovCard = fovTabs.Circle
@@ -2182,7 +2182,7 @@ do
         local Styles = pages.Styles
         local Card = Styles:Card({
             Title = "Style switch",
-            Dot = true,
+            Icon = "yin-yang",
             Desc = "Cycles your fighting styles and clears their local effects",
         })
 
@@ -2348,7 +2348,7 @@ do
             end,
         })
 
-        local Now = Styles:Card({ Title = "Now", Side = "Right", Dot = true })
+        local Now = Styles:Card({ Title = "Now", Side = "Right", Icon = "clock-4" })
         local lastInfo = Now:Info({ Title = "Last requested style", Value = "-" })
         local countInfo = Now:Info({ Title = "Switches", Value = "0" })
         local removedInfo = Now:Info({ Title = "Removed", Value = "0" })
