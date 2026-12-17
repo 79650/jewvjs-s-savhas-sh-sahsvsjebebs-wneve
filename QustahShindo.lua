@@ -3506,10 +3506,12 @@ do
             end,
         })
 
-        -- Camera: on Visuals › Graphics (that page is made further down)
+        -- Camera: FOV, Zoom and FPS tabs on Player › General (built after the Misc card, further down)
         function pages.buildCamera(page)
-            local Cam = page:Card({ Title = "Camera", Icon = "switch-camera", Side = "Right" })
-            Cam:Slider({
+            local Cam = page:Card({ Title = "Camera", Icon = "switch-camera", Side = "Left" })
+            local camTabs = Cam:Tabs({ "FOV", "Zoom", "FPS" })
+            local Fov, Zoom, Fps = camTabs.FOV, camTabs.Zoom, camTabs.FPS
+            Fov:Slider({
                 Title = "FOV",
                 Flag = "mv_fov",
                 Min = 30,
@@ -3523,13 +3525,39 @@ do
                     end
                 end,
             })
-            Cam:Toggle({
+            Zoom:Toggle({
                 Title = "Unlock zoom",
                 Desc = "Zoom out as far as u want",
                 Flag = "p_zoom",
                 Default = false,
                 Callback = set("UnlockZoom"),
             })
+            -- FPS cap through the executor's setfpscap (0 = no cap); "Default" puts Roblox's 60 back if Qustah changed it
+            local fpsCaps, fpsCapped = { ["60"] = 60, ["144"] = 144, ["240"] = 240, Unlimited = 0 }, false
+            Fps:Dropdown({
+                Title = "FPS cap",
+                Flag = "fx_fpscap",
+                Items = { "Default", "60", "144", "240", "Unlimited" },
+                Default = "Default",
+                Callback = function(v)
+                    if not setfpscap then
+                        if v ~= "Default" then
+                            notify("FPS cap", "Ur executor has no setfpscap", "triangle-alert", "warning")
+                        end
+                        return
+                    end
+                    if fpsCaps[v] then
+                        pcall(setfpscap, fpsCaps[v])
+                        fpsCapped = true
+                    elseif fpsCapped then
+                        pcall(setfpscap, 60)
+                        fpsCapped = false
+                    end
+                end,
+            })
+            hub.Cleanup[#hub.Cleanup + 1] = function()
+                if fpsCapped and setfpscap then pcall(setfpscap, 60) end
+            end
         end
 
         local Dash = moveTab:Card({ Title = "Wider dash", Icon = "wind", Side = "Right" })
@@ -3566,6 +3594,63 @@ do
                 spectate(nil)
             end,
         })
+        -- Who u watch: HP (the game's fakehealth, else the Humanoid's), STM (combat.stamina2) and bloodlines (statz.main
+        -- kg1-4); the rows show only while spectating someone else
+        local specRows = {
+            Spec:Info({ Title = "Health", Value = "-" }),
+            Spec:Info({ Title = "STM", Value = "-" }),
+            Spec:Info({ Title = "Bloodline", Value = "-" }),
+        }
+        local function amount(v)
+            local cur = v and v:IsA("ValueBase") and tonumber(v.Value)
+            if not cur then return nil end
+            local ok, max = pcall(function()
+                return v.MaxValue
+            end)
+            if ok and tonumber(max) then return ("%d / %d"):format(math.floor(cur + 0.5), math.floor(max + 0.5)) end
+            return tostring(math.floor(cur + 0.5))
+        end
+        local function specStats(plr)
+            local char = plr.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local hp = amount(char and char:FindFirstChild("fakehealth"))
+                or (hum and ("%d / %d"):format(math.floor(hum.Health + 0.5), math.floor(hum.MaxHealth + 0.5)))
+            local combat = char and char:FindFirstChild("combat")
+            local main = plr:FindFirstChild("statz") and plr.statz:FindFirstChild("main")
+            local bloodlines = {}
+            for i = 1, 4 do
+                local v = main and main:FindFirstChild("kg" .. i)
+                if v and v:IsA("ValueBase") and type(v.Value) == "string" and v.Value ~= "" then
+                    bloodlines[#bloodlines + 1] = toLabel(v.Value)
+                end
+            end
+            return {
+                hp or "-",
+                amount(combat and combat:FindFirstChild("stamina2")) or "-",
+                #bloodlines > 0 and table.concat(bloodlines, " · ") or "None",
+            }
+        end
+        local specShown, specNext = nil, 0
+        local function showSpecRows(on)
+            if specShown == on then return end
+            specShown = on
+            for _, row in ipairs(specRows) do
+                row:SetVisible(on)
+            end
+        end
+        showSpecRows(false)
+        hubConnect(RunService.Heartbeat, function()
+            local plr = Spectating
+            local watching = plr ~= nil and plr ~= LocalPlayer and plr.Parent ~= nil
+            showSpecRows(watching)
+            if not watching or os.clock() < specNext then return end
+            specNext = os.clock() + 0.25
+            local ok, values = pcall(specStats, plr)
+            if not ok then return end
+            for i, row in ipairs(specRows) do
+                row:Set(values[i])
+            end
+        end)
         hub.PlayerLateCards = { Spec } -- moved below the Shindo cards
     end
 
@@ -8099,7 +8184,8 @@ do
             return compared > 0
         end
 
-        local PickCard = MovesetPage:Card({ Title = "Pick player", Icon = "user-rounded", Desc = "Whose moveset to show" })
+        local PickCard =
+            MovesetPage:Card({ Title = "Pick player", Icon = "user-rounded", Desc = "Whose moveset to show" })
         local status = PickCard:Label({ Text = "", Dot = "live", AutoHide = true })
         PickCard:PlayerList({
             Multi = false,
@@ -9341,33 +9427,7 @@ do
             end,
         })
     end
-    -- FPS cap through the executor's setfpscap (0 = no cap); "Default" puts Roblox's 60 back if Qustah changed it
-    local fpsCaps, fpsCapped = { ["60"] = 60, ["144"] = 144, ["240"] = 240, Unlimited = 0 }, false
-    fixCard:Dropdown({
-        Title = "FPS cap",
-        Flag = "fx_fpscap",
-        Items = { "Default", "60", "144", "240", "Unlimited" },
-        Default = "Default",
-        Callback = function(v)
-            if not setfpscap then
-                if v ~= "Default" then
-                    notify("FPS cap", "Ur executor has no setfpscap", "triangle-alert", "warning")
-                end
-                return
-            end
-            if fpsCaps[v] then
-                pcall(setfpscap, fpsCaps[v])
-                fpsCapped = true
-            elseif fpsCapped then
-                pcall(setfpscap, 60)
-                fpsCapped = false
-            end
-        end,
-    })
-    hub.Cleanup[#hub.Cleanup + 1] = function()
-        if fpsCapped and setfpscap then pcall(setfpscap, 60) end
-    end
-    pages.buildCamera(GraphicsPage) -- Camera (FOV, unlock zoom), from Player › Movement
+    pages.buildCamera(playerPage) -- Camera (FOV, unlock zoom, FPS cap) on Player › General, under Misc
 
     ----- Outfit -----
     -- Cloak and accessory slots through the same remote as the colours: startevent:FireServer(slot, "<prefix><number>").
