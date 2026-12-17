@@ -9601,7 +9601,7 @@ do
     end
     local fixCard = GraphicsPage:Card({ Title = "FPS drop fixes", Icon = "fan", Side = "Right" })
     for _, item in ipairs({
-        { "susanooFix", "Susanoo FPS fix", "Full susanoo npcs (boss farm skips em too)" },
+        { "susanooFix", "Susanoo FPS fix", "Less lag from full susanoo npcs" },
         { "lightningFix", "Lightning bolt fix", "Shock Cloak, thor nd lightning jutsus" },
         { "satoriFix", "Clone FPS fix", "Character clones: satori, genjutsus, clone jutsus" },
         { "hideEffects", "Hide effect parts", "Jutsu nd combo effects, others' too" },
