@@ -4296,7 +4296,7 @@ do
         Value = 0,
         Max = 1,
         Format = function(v)
-            return bossTotal > 0 and ("%d / %d ready"):format(v, bossTotal) or "none"
+            return bossTotal > 0 and ("%d / %d ready"):format(v, bossTotal) or "—"
         end,
     })
 
@@ -4326,6 +4326,8 @@ do
         bossTotal = bTotal
         bossBar:SetMax(math.max(bTotal, 1))
         bossBar:Set(bReady)
+        -- (no bosses on this map: says so instead of "Ready to fight" over an empty bar)
+        bossBar:SetDesc(bTotal > 0 and "Ready to fight" or "No bosses on dis map")
     end
     pcall(updateCounts)
     cardLoop("Farm counts", BossSet, 2, updateCounts)
@@ -8369,6 +8371,7 @@ do
             raceInfo:Set(now and title(now) or "-")
             specInfo:Set(spec and (spec.Value and "Unlocked" or "Locked") or "-")
             specInfo:SetDot(spec and (spec.Value and "success" or "danger") or nil)
+            specInfo:SetVisible(spec ~= nil) -- (no spec value for this race: no empty "-" row)
             perkText:Set(now and perks[now] or "-")
             local rows, parts = {}, {}
             for i, name in ipairs(raceOrder) do
