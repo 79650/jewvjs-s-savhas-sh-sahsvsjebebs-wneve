@@ -860,8 +860,6 @@ local defaultFlags = {
     ["mv dash"] = false,
     ["mv dashspeed"] = 125,
     ["mv fov"] = 70,
-    ["mv kunaiauto"] = false,
-    ["mv kunaisquad"] = false,
     ["mv puppet"] = false,
     ["mv puppetcount"] = 5,
     ["mv puppetspeed"] = 200,
@@ -3390,94 +3388,6 @@ do
             Suffix = " studs",
             DependsOn = { Flag = "p_clicktp", Mode = "Hide", Reason = "" },
             Callback = set("ClickTPDistance"),
-        })
-
-        -- Kunai TP: a kunai code mark is workspace.projectileparent.weewoo (owner: ObjectValue to the thrower's character);
-        -- clicking its clickpart.CLICKPART ClickDetector pulls its owner to it, as clicking it in the game does. Auto
-        -- squad TP takes u to a squad mate's new mark the moment it lands. Squads: workspace.VC.currentparties.<party>.p1-p4.
-        local kunai = { AutoSquad = false }
-        local function nameOfValue(v)
-            return typeof(v) == "Instance" and v.Name or tostring(v)
-        end
-        local function isMe(name)
-            return name == LocalPlayer.Name or name == LocalPlayer.DisplayName
-        end
-        local function inMySquad(name)
-            if isMe(name) then return true end
-            local vc = workspace:FindFirstChild("VC")
-            local parties = vc and vc:FindFirstChild("currentparties")
-            for _, party in ipairs(parties and parties:GetChildren() or {}) do
-                local members = {}
-                for _, slot in ipairs({ "p1", "p2", "p3", "p4" }) do
-                    local v = party:FindFirstChild(slot)
-                    if v and v.Value then members[#members + 1] = nameOfValue(v.Value) end
-                end
-                if table.find(members, LocalPlayer.Name) or table.find(members, LocalPlayer.DisplayName) then
-                    return table.find(members, name) ~= nil
-                end
-            end
-            return false
-        end
-        local function markOwner(mark)
-            if mark.Name ~= "weewoo" then return nil end
-            local owner = mark:FindFirstChild("owner")
-            return owner and owner:IsA("ObjectValue") and owner.Value and nameOfValue(owner.Value) or nil
-        end
-        local function markClick(mark)
-            local holder = mark:FindFirstChild("clickpart")
-            local part = holder and holder:FindFirstChild("CLICKPART")
-            return part and part:FindFirstChildOfClass("ClickDetector"), part
-        end
-        local function pullTo(mark)
-            local detector = markClick(mark)
-            if not detector then return false end
-            if not fireclickdetector then
-                notify("Kunai TP", "Ur executor can't click it (no fireclickdetector)", "triangle-alert", "warning")
-                return false
-            end
-            combat("mouse1", true) -- (the game pulls only after a swing, as by hand)
-            task.wait(0.05)
-            combat("mouse1", false)
-            return pcall(fireclickdetector, detector)
-        end
-        local seenMarks = setmetatable({}, { __mode = "k" })
-        local function watchMarks(pp)
-            hubConnect(pp.ChildAdded, function(mark)
-                if not kunai.AutoSquad or mark.Name ~= "weewoo" or seenMarks[mark] then return end
-                task.wait(0.05) -- (the owner value replicates a moment later)
-                local owner = markOwner(mark)
-                if not owner or isMe(owner) or not inMySquad(owner) then return end
-                local _, part = markClick(mark)
-                local root = rootPart()
-                if not (part and root) then return end
-                seenMarks[mark] = true
-                root.CFrame = CFrame.new(part.Position + Vector3.new(0, 3, 0))
-                pullTo(mark)
-            end)
-        end
-        do
-            local pp = workspace:FindFirstChild("projectileparent")
-            if pp then
-                watchMarks(pp)
-            else
-                local link
-                link = hubConnect(workspace.ChildAdded, function(child)
-                    if child.Name == "projectileparent" then
-                        watchMarks(child)
-                        if link then link:Disconnect() end
-                    end
-                end)
-            end
-        end
-        local Kunai = moveTab:Card({ Title = "Kunai TP", Icon = "map-pin", Side = "Right" })
-        Kunai:Toggle({
-            Title = "Auto squad TP",
-            Desc = "Goes to a squad mate's mark when it lands",
-            Flag = "mv_kunaiauto",
-            Default = false,
-            Callback = function(v)
-                kunai.AutoSquad = v
-            end,
         })
 
         -- Puppet Jump and Wider dash: their on / off switch sits in the card header
