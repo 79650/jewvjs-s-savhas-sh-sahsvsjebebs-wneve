@@ -3526,8 +3526,8 @@ do
                 local ok, current = pcall(getfpscap)
                 if ok and tonumber(current) and current ~= targetFps() then applyFps() end
             end)
-            -- Disable 3D render: RunService:Set3dRenderingEnabled(false); the world stops drawing (the hub stays), the
-            -- game keeps running
+            -- Disable 3D render: RunService:Set3dRenderingEnabled(false); the world stops drawing, the game keeps running.
+            -- The hub's backdrop (theme colour and texture) covers the blank screen under the menu
             local renderOff = false
             Fps:Toggle({
                 Title = "Disable 3D render",
@@ -3537,6 +3537,8 @@ do
                 Callback = function(on)
                     renderOff = on
                     pcall(RunService.Set3dRenderingEnabled, RunService, not on)
+                    -- (the game leaves a white screen: a Qustah backdrop covers it)
+                    if Window and Window.SetBackdrop then Window:SetBackdrop(on, "3D render is off") end
                 end,
             })
             hub.Cleanup[#hub.Cleanup + 1] = function()
