@@ -868,6 +868,7 @@ local defaultFlags = {
     ["p clicktp"] = false,
     ["p noclip"] = false,
     ["p zoom"] = false,
+    ["p zoommax"] = 10000,
     ["sh antilag"] = false,
     ["sh bounty"] = false,
     ["sh immortal"] = false,
@@ -1098,6 +1099,7 @@ do
         ClickTP = false,
         ClickTPDistance = 500,
         UnlockZoom = false,
+        MaxZoom = 10000,
         HopMode = "Random",
         -- server
         StaffAlert = false,
@@ -1743,7 +1745,8 @@ do
             originalZoom = nil
         elseif settings.UnlockZoom then
             originalZoom = originalZoom or LocalPlayer.CameraMaxZoomDistance
-            if LocalPlayer.CameraMaxZoomDistance ~= 1e4 then LocalPlayer.CameraMaxZoomDistance = 1e4 end
+            local maxZoom = settings.MaxZoom or 10000
+            if LocalPlayer.CameraMaxZoomDistance ~= maxZoom then LocalPlayer.CameraMaxZoomDistance = maxZoom end
         end
     end)
 
@@ -3442,7 +3445,18 @@ do
                 Default = false,
                 Callback = set("UnlockZoom"),
             })
-            -- FPS cap through the executor's setfpscap (0 = no cap); "Default" puts Roblox's 60 back if Qustah changed it
+            Zoom:Slider({
+                Title = "Max zoom",
+                Flag = "p_zoommax",
+                Min = 128,
+                Max = 10000,
+                Default = 10000,
+                Suffix = " studs",
+                DependsOn = { Flag = "p_zoom", Mode = "Hide", Reason = "" },
+                Callback = set("MaxZoom"),
+            })
+            -- FPS cap through the executor's setfpscap (0 = no cap); "Default" puts Roblox's 60 back if Qustah changed it.
+            -- "Low FPS in background" caps at 15 while the Roblox window is not focused, then puts the chosen cap back
             local fpsCaps, fpsCapped = { Unlimited = 0 }, false
             local fpsItems = { "Default" }
             for _, n in ipairs({ 75, 100, 165, 200, 280, 300, 360, 480, 500, 540, 600, 720 }) do
@@ -3450,29 +3464,68 @@ do
                 fpsItems[#fpsItems + 1] = tostring(n)
             end
             fpsItems[#fpsItems + 1] = "Unlimited"
+            local fps = { choice = "Default", unfocused = false, lowInBackground = false }
+            local function applyFps()
+                if not setfpscap then return end
+                local want = fpsCaps[fps.choice]
+                if fps.lowInBackground and fps.unfocused then want = 15 end
+                if want then
+                    pcall(setfpscap, want)
+                    fpsCapped = true
+                elseif fpsCapped then
+                    pcall(setfpscap, 60)
+                    fpsCapped = false
+                end
+            end
+            local function needCap(name)
+                notify(name, "Ur executor has no setfpscap", "triangle-alert", "warning")
+            end
             Fps:Dropdown({
                 Title = "FPS cap",
                 Flag = "fx_fpscap",
                 Items = fpsItems,
                 Default = "Default",
                 Callback = function(v)
-                    if not setfpscap then
-                        if v ~= "Default" then
-                            notify("FPS cap", "Ur executor has no setfpscap", "triangle-alert", "warning")
-                        end
-                        return
-                    end
-                    if fpsCaps[v] then
-                        pcall(setfpscap, fpsCaps[v])
-                        fpsCapped = true
-                    elseif fpsCapped then
-                        pcall(setfpscap, 60)
-                        fpsCapped = false
-                    end
+                    fps.choice = v
+                    if not setfpscap and v ~= "Default" then needCap("FPS cap") end
+                    applyFps()
+                end,
+            })
+            Fps:Toggle({
+                Title = "Low FPS in background",
+                Desc = "15 FPS while Roblox isn't focused",
+                Flag = "fx_bgfps",
+                Default = false,
+                Callback = function(on)
+                    fps.lowInBackground = on
+                    if on and not setfpscap then needCap("Low FPS in background") end
+                    applyFps()
+                end,
+            })
+            hubConnect(UserInputService.WindowFocusReleased, function()
+                fps.unfocused = true
+                applyFps()
+            end)
+            hubConnect(UserInputService.WindowFocused, function()
+                fps.unfocused = false
+                applyFps()
+            end)
+            -- Disable 3D render: RunService:Set3dRenderingEnabled(false); the world stops drawing (the hub stays), the
+            -- game keeps running
+            local renderOff = false
+            Fps:Toggle({
+                Title = "Disable 3D render",
+                Desc = "Black screen, da game keeps running (AFK farm)",
+                Flag = "fx_no3d",
+                Default = false,
+                Callback = function(on)
+                    renderOff = on
+                    pcall(RunService.Set3dRenderingEnabled, RunService, not on)
                 end,
             })
             hub.Cleanup[#hub.Cleanup + 1] = function()
                 if fpsCapped and setfpscap then pcall(setfpscap, 60) end
+                if renderOff then pcall(RunService.Set3dRenderingEnabled, RunService, true) end
             end
         end
 
