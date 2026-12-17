@@ -898,6 +898,8 @@ Window = Lib:CreateWindow({
     -- the Minigames / Target Assist look: tabs down the side, each tab's pages under it while it is open
     DockSide = "Side",
     PageTabs = "Sidebar",
+    -- the dock (Settings › Dock: Right / Bottom) shows the tabs' icons; the sidebar only their names
+    SidebarIcons = false,
     Blur = true,
     BlurSize = 20,
     Texture = "Marble",
@@ -923,7 +925,6 @@ reportFileErrors()
 -- Activity under Server: what the hub did lately (its notifications, with their time)
 do
     local dashboard = Window:DashboardTab({
-        Icon = false,
         Modules = false,
         Info = {
             {
@@ -963,13 +964,13 @@ local function liveStatus(card, name, read, meta)
 end
 
 local Tabs = {
-    Farm = Window:Tab({ Title = "Farm" }),
-    Spin = placeType == "menu" and Window:Tab({ Title = "Spin" }) or nil, -- spins only work in the main menu
-    Combat = Window:Tab({ Title = "Combat", Compact = true }),
-    Visuals = Window:Tab({ Title = "Visuals" }),
-    Player = Window:Tab({ Title = "Player" }),
-    Loadout = Window:Tab({ Title = "Loadout" }),
-    Server = Window:Tab({ Title = "Server", Compact = true }),
+    Farm = Window:Tab({ Title = "Farm", Icon = "swords" }),
+    Spin = placeType == "menu" and Window:Tab({ Title = "Spin", Icon = "dices" }) or nil, -- spins only work in the main menu
+    Combat = Window:Tab({ Title = "Combat", Icon = "crosshair", Compact = true }),
+    Visuals = Window:Tab({ Title = "Visuals", Icon = "eye" }),
+    Player = Window:Tab({ Title = "Player", Icon = "user-round-cog" }),
+    Loadout = Window:Tab({ Title = "Loadout", Icon = "dna" }),
+    Server = Window:Tab({ Title = "Server", Icon = "server", Compact = true }),
 }
 -- In the main menu only Spin, Loadout (Changer and Movesets) and Server are of use: the other tabs stay built (their
 -- settings load as usual) but out of the dock
@@ -9576,7 +9577,7 @@ do
     )
 end
 
-Window:SettingsTab({ Simple = true, Icon = false }) -- (no icons in the sidebar)
+Window:SettingsTab({ Simple = true, Dock = true }) -- (Dock: Right / Bottom / Sidebar; its icon only in the dock)
 Window.Config:LoadAutoLoad()
 for index, fn in ipairs(hub.AfterAutoLoad or {}) do
     local ok, err = pcall(fn)
