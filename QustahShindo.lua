@@ -902,6 +902,7 @@ Window = Lib:CreateWindow({
     SidebarIcons = false,
     -- no Dashboard / Settings names in the title row (the dock has both): their pages sit in the middle like every tab's
     HeaderTabs = false,
+    ProfileDot = false, -- (the sidebar profile card: just the avatar, no dot)
     Blur = true,
     BlurSize = 20,
     Texture = "Marble",
@@ -2397,7 +2398,7 @@ do
                         shownName = name
                     end
                 end
-                show(("Switching (%d styles, %d /s)"):format(#state.picked, state.speed), "success")
+                show(("Switching (%d styles, %d /s)"):format(#state.picked, state.speed), "live")
             else
                 show("Idle", "muted")
             end
@@ -4195,10 +4196,10 @@ do
         if placeType ~= "map" then return "Not on a map", "warning" end
         if hub.MentorBusy() then return "Paused · mentor", "warning" end
         if inMission() then
-            if bossGiver then return bossKilled and "Boss down" or "Boss fight", "success" end
-            return "In mission", "success"
+            if bossGiver then return bossKilled and "Boss down" or "Boss fight", "live" end
+            return "In mission", "live"
         end
-        if farm.Scroll then return "Taking a quest", "success" end
+        if farm.Scroll then return "Taking a quest", "live" end
         return "Waiting for a boss", "warning"
     end, { Tab = "Farm" })
 
@@ -4388,11 +4389,11 @@ do
         local lvl = level()
         if farm.AutoRank then
             if not lvl then return "No stats", "warning" end
-            return "Lv " .. lvl .. " / 1000", "success"
+            return "Lv " .. lvl .. " / 1000", "live"
         end
         if #farm.Stats > 0 then
             local points = statPoints() or 0
-            if points > 0 then return points .. " points", "success" end
+            if points > 0 then return points .. " points", "live" end
             return "No points", "warning"
         end
         return nil
@@ -4560,8 +4561,8 @@ do
             local running, _, starting = mentorMission()
             if running and starting then return taskNames[running] .. " soon", "accent" end
             local current = farm.MentorTask or running or mentorTaskFromUI()
-            if current then return taskNames[current] or tostring(current), "success" end
-            if (hub.MentorPendingUntil or 0) > os.clock() then return "Taking a mission", "success" end
+            if current then return taskNames[current] or tostring(current), "live" end
+            if (hub.MentorPendingUntil or 0) > os.clock() then return "Taking a mission", "live" end
             local mine = myMentor()
             local _, why = mentorNext(mine)
             if why == "maxed" then return "Mentor maxed", "muted" end
@@ -4607,7 +4608,7 @@ do
             today = today or 0
             if why == "done" or today >= 5 then noteMentorDone(mine) end
             todayBar:Set(math.min(today, 5))
-            todayBar:SetColor(today >= 5 and "success" or nil)
+            todayBar:SetColor(today >= 5 and "live" or nil)
             local left = mine and resetLeft(mine)
             if why == "maxed" then
                 nextRow:Set("Maxed out")
@@ -4632,7 +4633,7 @@ do
                 local code, exp = kenjutsu.training(slot)
                 bar:SetTitle(code and kenjutsu.label(code) or ("Kenjutsu" .. (slot == 2 and " 2" or "") .. " · none"))
                 bar:Set(code and math.min(exp, 5) or 0)
-                bar:SetColor(code and exp >= 5 and "success" or nil)
+                bar:SetColor(code and exp >= 5 and "live" or nil)
             end
         end
         refreshMentor()
@@ -4873,7 +4874,7 @@ do
                     bar:SetTitle(dailyLabels[tostring(q.Value)])
                     bar:SetMax(mx)
                     bar:Set(math.min(a, mx))
-                    bar:SetColor(a >= mx and "success" or nil)
+                    bar:SetColor(a >= mx and "live" or nil)
                 end
                 local group = groups[flag]
                 if not group then
@@ -4899,7 +4900,7 @@ do
             dailyDone, dailyTotal = dailyDone + group.done, dailyTotal + group.total
         end
         trackerHead:Set(dailyTotal > 0 and string.format("%d / %d done", dailyDone, dailyTotal) or "")
-        trackerHead:SetColor(dailyTotal > 0 and dailyDone >= dailyTotal and "success" or "muted")
+        trackerHead:SetColor(dailyTotal > 0 and dailyDone >= dailyTotal and "live" or "muted")
         for flag, group in pairs(groups) do
             if dailyState[flag] and farm[dailyState[flag]] == true and group.total == group.done then
                 Window:SetFlag(flag, false)
@@ -4914,7 +4915,7 @@ do
         end
         local all = dailyTotal > 0 and dailyDone >= dailyTotal
         if running == 0 then return all and "All done" or nil end
-        return string.format("%d / %d done", dailyDone, dailyTotal), "success"
+        return string.format("%d / %d done", dailyDone, dailyTotal), "live"
     end, { Tab = "Farm" })
     loop("Daily", 0.05, function()
         if hub.FarmBusy or hub.ScrollBusy then return end
@@ -5569,7 +5570,7 @@ do
             return out
         end
         timedList:SetItems(rows(timed, function(e)
-            local dot = e.left and "success" or ((e.wait or 99) <= 5 and "warning" or "muted")
+            local dot = e.left and "live" or ((e.wait or 99) <= 5 and "warning" or "muted")
             local spawn, despawn = timesOf(e)
             return {
                 nameOf(e.code),
@@ -6084,7 +6085,7 @@ if Tabs.Spin then -- main menu only
         end
         if #active == 0 then return nil end
         if env.RELL_RUNNING or env.RELLOpening then return "Paused · RELL", "warning" end
-        return "Spinning " .. table.concat(active, ", "), "success"
+        return "Spinning " .. table.concat(active, ", "), "live"
     end, { Tab = "Spin" })
     Set:Slider({
         Title = "Reset when spins reach",
@@ -6249,7 +6250,7 @@ if Tabs.Spin then -- main menu only
         end,
     })
     liveStatus(RellCard, "Auto Spin RELL", function()
-        if env.RELL_RUNNING then return "Spinning", "success" end
+        if env.RELL_RUNNING then return "Spinning", "live" end
         if env.RELLOpening then return "Opening", "warning" end
         return nil
     end)
@@ -8099,7 +8100,7 @@ do
         end
 
         local PickCard = MovesetPage:Card({ Title = "Pick player", Icon = "users", Desc = "Whose moveset to show" })
-        local status = PickCard:Label({ Text = "", Dot = "success", AutoHide = true })
+        local status = PickCard:Label({ Text = "", Dot = "live", AutoHide = true })
         PickCard:PlayerList({
             Multi = false,
             IncludeSelf = true,
@@ -8271,7 +8272,7 @@ do
                 why and (who .. ": " .. why)
                     or (who .. " · " .. (shown.view == "Now" and "now" or ("save " .. shown.view)))
             )
-            status:SetDot(why and "warning" or "success")
+            status:SetDot(why and "warning" or "live")
             refreshMoves()
             refreshBuild()
             buildMetrics:Set("Kenjutsu", current and moveLabel(current.breathingstyle) or "-")
