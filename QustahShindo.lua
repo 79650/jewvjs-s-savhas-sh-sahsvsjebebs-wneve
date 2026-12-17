@@ -900,6 +900,8 @@ Window = Lib:CreateWindow({
     PageTabs = "Sidebar",
     -- the dock (Settings › Dock: Right / Bottom) shows the tabs' icons; the sidebar only their names
     SidebarIcons = false,
+    -- no Dashboard / Settings names in the title row (the dock has both): their pages sit in the middle like every tab's
+    HeaderTabs = false,
     Blur = true,
     BlurSize = 20,
     Texture = "Marble",
