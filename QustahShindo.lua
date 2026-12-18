@@ -9750,6 +9750,69 @@ do
                 end)
             end)
         end,
+        -- Disable rain: while it rains, the game drops 10+ parts every 0.3 s around u (more the further the camera
+        -- is) into workspace.projectileparent.rain and moves each one down every frame; they go as they come in
+        disableRain = function(state)
+            local function bind(folder)
+                watch(state.links, "Disable rain", folder.ChildAdded, function(drop)
+                    task.defer(function()
+                        if drop.Parent == folder then drop:Destroy() end
+                    end)
+                end)
+                folder:ClearAllChildren()
+            end
+            local function bindParent(parent)
+                local folder = parent:FindFirstChild("rain")
+                if folder then bind(folder) end
+                watch(state.links, "Disable rain", parent.ChildAdded, function(object)
+                    if object.Name == "rain" then bind(object) end
+                end)
+            end
+            local parent = workspace:FindFirstChild("projectileparent")
+            if parent then bindParent(parent) end
+            watch(state.links, "Disable rain", workspace.ChildAdded, function(object)
+                if object.Name == "projectileparent" then bindParent(object) end
+            end)
+        end,
+        -- No camera shake: the game's CameraShaker module works out each frame's shake in Update(); it still runs
+        -- (so the shakes end as they should) but hands back no movement
+        noCameraShake = function(state)
+            local module = ReplicatedStorage:FindFirstChild("CameraShaker")
+            local shaker = module and moduleTable(module, "Update", "ShakeOnce")
+            if not shaker then
+                notify("No camera shake", "Couldn't find da camera shaker", "triangle-alert", "warning")
+                return
+            end
+            local original = rawget(shaker, "Update")
+            local still = CFrame.new()
+            local wrapper = function(self, ...)
+                pcall(original, self, ...)
+                return still
+            end
+            shaker.Update = wrapper
+            state.restore = function()
+                if rawget(shaker, "Update") == wrapper then shaker.Update = original end
+            end
+        end,
+        -- Disable fog: the game tweens Lighting's Atmosphere to each area's fog (Lighting.Atmosphere.<area>); its
+        -- density and haze are held at 0 and put back when off
+        disableFog = function(state)
+            local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+            if not atmosphere then return end
+            local saved = { Density = atmosphere.Density, Haze = atmosphere.Haze }
+            for property in pairs(saved) do
+                local function clear()
+                    if atmosphere[property] ~= 0 then atmosphere[property] = 0 end
+                end
+                watch(state.links, "Disable fog", atmosphere:GetPropertyChangedSignal(property), clear)
+                clear()
+            end
+            state.restore = function()
+                for property, value in pairs(saved) do
+                    atmosphere[property] = value
+                end
+            end
+        end,
         disableParticles = function(state, alive)
             local function check(object)
                 if not object:IsA("ParticleEmitter") then return end
@@ -9852,6 +9915,9 @@ do
         { "Effects", "hideEffects", "Hide effect parts", "Jutsu nd combo effects, others' too" },
         { "Effects", "disableClouds", "Disable clouds", "Clouds nd sky" },
         { "Effects", "disableParticles", "Disable particles", "Dust nd black flames" },
+        { "Effects", "disableRain", "Disable rain", "No rain drops" },
+        { "Effects", "disableFog", "Disable fog", "Clear view in foggy areas" },
+        { "Effects", "noCameraShake", "No camera shake", "Skills nd events don't shake da screen" },
     }) do
         local tab = fixTabs[table.remove(item, 1)]
         local flag = "fx_" .. item[1]:lower()
