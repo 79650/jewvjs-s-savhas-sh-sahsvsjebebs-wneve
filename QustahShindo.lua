@@ -3397,7 +3397,7 @@ do
         -- Panic TP: one key sends u far up into the sky, the other drops u onto a random spawn point (both only
         -- while Enabled is on; no key is bound until u pick one)
         local panic = { on = false, height = 50000000000 }
-        local PanicCard = moveTab:Card({ Title = "Panic TP", Icon = "send", Side = "Left" })
+        local PanicCard = moveTab:Card({ Title = "Panic TP", Icon = "server-off", Side = "Left" })
         PanicCard:Toggle({
             Title = "Enabled",
             Desc = "Da keys below work only while on",
