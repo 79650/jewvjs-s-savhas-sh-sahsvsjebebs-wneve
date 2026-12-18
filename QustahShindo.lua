@@ -5432,6 +5432,7 @@ do
         end
         return name
     end
+    hub.ScrollName = nameOf -- (the snipe loop's notices)
     -- the menu's sections ([Taijutsu-Arts], [Summoning]...): each button belongs to the header above it, by the menu's
     -- order (LayoutOrder under a layout, else the position); worked out again when the menu's children change
     local sectionsOf = {} -- [tab] = { count, at, sections }
@@ -7579,6 +7580,9 @@ do
         end
     end
     local ignored = setmetatable({}, { __mode = "k" })
+    -- one whose part went away under u: taken (weapons can sit in unlocked under another name than their spawn), left
+    -- until it is wholly gone, so a later spawn of the same model counts again
+    local taken = setmetatable({}, { __mode = "k" })
     local function hasScroll(name) -- (the Scrolls page's check when it is there: it knows unlock / BOSSDROP names)
         if hub.ScrollOwned then return hub.ScrollOwned(name) end
         local s = statz()
@@ -7603,6 +7607,10 @@ do
             local deep = folder ~= workspace -- (GLOBALTIME: every child, nested parts too, as DogeHub)
             for _, v in ipairs(folder:GetChildren()) do
                 local sh = not ignored[v] and hub.ScrollPart and hub.ScrollPart(v, deep)
+                if taken[v] then
+                    if not sh then taken[v] = nil end
+                    sh = nil
+                end
                 if sh then
                     if hasScroll(v.Name) then
                         ignored[v] = true
@@ -7626,7 +7634,12 @@ do
                                 if hasScroll(v.Name) then
                                     ignored[v] = true
                                     hub.LastGrab = v.Name
-                                    notify("Scroll snipe", v.Name .. " collected", "scroll", "success")
+                                    notify(
+                                        "Scroll snipe",
+                                        (hub.ScrollName or tostring)(v.Name) .. " collected",
+                                        "scroll",
+                                        "success"
+                                    )
                                     break
                                 end
                                 -- 7 studs above it, not on it: the game's Char script notes a long teleport that lands
@@ -7642,7 +7655,17 @@ do
                                 first, frames = false, frames + 1
                                 task.wait()
                             end
-                            if hasScroll(v.Name) then ignored[v] = true end
+                            if hasScroll(v.Name) then
+                                ignored[v] = true
+                            elseif frames > 0 and not (v.Parent and sh.Parent and hub.ScrollPart(v, deep) == sh) then
+                                taken[v] = true
+                                notify(
+                                    "Scroll snipe",
+                                    (hub.ScrollName or tostring)(v.Name) .. " collected",
+                                    "scroll",
+                                    "success"
+                                )
+                            end
                             local still = hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper
                             if hub.Running and still and hub.ScrollSnipe.Spawn and not inMission() then toSpawn() end
                         end)
