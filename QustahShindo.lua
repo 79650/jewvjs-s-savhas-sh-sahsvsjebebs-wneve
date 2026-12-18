@@ -5196,10 +5196,10 @@ end
 -- their own tab (Passed). Names come from REALNAME (of the code, or of it without its BOSSDROP / unlock part), and
 -- "have it" from statz.unlocked (the code, <code>scroll for a scroll picked up, or the code without its BOSSDROP /
 -- unlock part). One wide card: Timed / Passed as tables (a dot per row: green out now, orange within 5 minutes, grey
--- later; red in Passed) and Settings: the game's clock, how many u own, the switches, "My time" (the times in the PC's
--- own clock, worked out from how far each one is from the game's clock), the rarity / map filters, the category filter
--- (the menu's sections), the "!" with what a move needs (alljutsu.<code>.stats / Story), and the scroll snipe (its loop
--- sits with the Shindo farm code below).
+-- later; red in Passed) and Settings: the rarity / map / category filters (the menu's sections), "My time" (the times
+-- in the PC's own clock, worked out from how far each one is from the game's clock) nd the notice, the scroll snipe
+-- (its loop sits with the Shindo farm code below); the game's clock and how many u own sit in the title row. The "!"
+-- shows what a move needs (alljutsu.<code>.stats / Story).
 do
     local ScrollPage = Tabs.Farm:Page("Scrolls")
     local scrolls = {
@@ -5516,9 +5516,11 @@ do
         Empty = "Nothing passed yet this round",
     })
 
-    -- Settings: the filters first, then the switches, the clock and the owned count last
+    -- Settings in sections: Filters, Times, Snipe (Teleport to spawn after only while it is on), Menu; the game's
+    -- clock and the owned count sit in the card's title row
     local settings = listTabs.Settings
     local refreshLists
+    settings:Divider({ Title = "Filters" })
     settings:Dropdown({
         Title = "Rarity",
         Flag = "sc_rarity",
@@ -5567,6 +5569,7 @@ do
             if refreshLists then refreshLists() end
         end,
     })
+    settings:Divider({ Title = "Times" })
     settings:Toggle({
         Title = "My time",
         Desc = "Spawn and despawn in ur own clock instead of EST",
@@ -5598,6 +5601,7 @@ do
     })
     -- (the snipe loop lives with the Shindo farm code below and reads hub.ScrollSnipe)
     hub.ScrollSnipe = { On = false, Spawn = true }
+    settings:Divider({ Title = "Snipe" })
     settings:Toggle({
         Title = "Scroll snipe",
         Desc = "Grabs scrolls on ur map da moment they spawn",
@@ -5612,6 +5616,7 @@ do
         Desc = "Back to spawn after a grab",
         Flag = "sh_scrollspawn",
         Default = true,
+        DependsOn = { Flag = "sh_scroll", Mode = "Hide", Reason = "" },
         Callback = function(v)
             hub.ScrollSnipe.Spawn = v
         end,
@@ -5754,6 +5759,7 @@ do
         end
     end
     local controlOn = true -- (the toggle's default)
+    settings:Divider({ Title = "Menu" })
     settings:Toggle({
         Title = "Kendo Arts in menu",
         Desc = "Shows da hidden Control moves under [Kendo-Arts]",
@@ -5771,20 +5777,10 @@ do
     hub.Cleanup[#hub.Cleanup + 1] = function()
         pcall(kendoArts, false)
     end
-    settings:Divider()
-    local clockRow = settings:Info({ Title = "Game time (EST)", Value = "-" })
-    local ownedBar = settings:Progress({
-        Title = "Owned",
-        Value = 0,
-        Max = 1,
-        Format = function(value, max)
-            return value .. " / " .. max
-        end,
-    })
+    local headInfo = listCard:HeaderText({ Text = "", Color = "muted" })
 
     function refreshLists()
         local timed, now, passed = readScrolls()
-        if now then clockRow:Set(clockOf(now)) end
         local have, all = 0, 0
         for _, list in ipairs({ timed, passed }) do
             for _, e in ipairs(list) do
@@ -5792,8 +5788,8 @@ do
                 if e.owned then have = have + 1 end
             end
         end
-        ownedBar:SetMax(math.max(all, 1))
-        ownedBar:Set(have)
+        local owned = all > 0 and (have .. " / " .. all .. " owned") or ""
+        headInfo:Set(now and (clockOf(now) .. (owned ~= "" and (" · " .. owned) or "")) or owned)
         -- a map the list above does not know yet joins the dropdown
         local added = false
         for _, list in ipairs({ timed, passed }) do
