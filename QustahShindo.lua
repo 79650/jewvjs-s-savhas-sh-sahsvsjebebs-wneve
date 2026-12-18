@@ -921,6 +921,7 @@ reportFileErrors()
 
 do
     local dashboard = Window:DashboardTab({
+        Icon = "home-2",
         Modules = false,
         Info = {
             {
@@ -960,13 +961,13 @@ local function liveStatus(card, name, read, meta)
 end
 
 local Tabs = {
-    Farm = Window:Tab({ Title = "Farm", Icon = "swords" }),
-    Spin = placeType == "menu" and Window:Tab({ Title = "Spin", Icon = "dices" }) or nil, -- spins only work in the main menu
-    Combat = Window:Tab({ Title = "Combat", Icon = "crosshair", Compact = true }),
-    Visuals = Window:Tab({ Title = "Visuals", Icon = "eye" }),
-    Player = Window:Tab({ Title = "Player", Icon = "user-round-cog" }),
-    Loadout = Window:Tab({ Title = "Loadout", Icon = "dna" }),
-    Server = Window:Tab({ Title = "Server", Icon = "server", Compact = true }),
+    Farm = Window:Tab({ Title = "Farm", Icon = "sack" }),
+    Spin = placeType == "menu" and Window:Tab({ Title = "Spin", Icon = "cards-playing" }) or nil, -- spins only work in the main menu
+    Combat = Window:Tab({ Title = "Combat", Icon = "fist", Compact = true }),
+    Visuals = Window:Tab({ Title = "Visuals", Icon = "eye-solid" }),
+    Player = Window:Tab({ Title = "Player", Icon = "account" }),
+    Loadout = Window:Tab({ Title = "Loadout", Icon = "backpack" }),
+    Server = Window:Tab({ Title = "Server", Icon = "globe-earth", Compact = true }),
 }
 -- In the main menu only Spin, Loadout (Changer and Movesets) and Server are of use: the other tabs stay built (their
 -- settings load as usual) but out of the dock
