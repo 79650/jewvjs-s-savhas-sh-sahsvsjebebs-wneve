@@ -5275,8 +5275,8 @@ do
 end
 
 ----- Farm › Scrolls -----
--- Sub ability scrolls: the moves of the game's own Sub Abilities menu (Main.ingame.Menu.JutsuTab.<code>, in PlayerGui
--- or ReplicatedStorage); weapons, bloodline stages and the rest are left out. The game keeps each scroll's spawn in
+-- Timed scrolls: the moves of the game's own Sub Abilities and Weapons menus (Main.ingame.Menu.JutsuTab / WeaponsTab
+-- .<code>, in PlayerGui or ReplicatedStorage); bloodline stages and the rest are left out. The game keeps each scroll's spawn in
 -- workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM and once PM), location and rarity; only the
 -- timed ones are listed (the ones with no time drop from a boss). GLOBALTIME.globalesttime is the game's own clock
 -- (12-hour, no AM/PM; the menu's "EST" text shows the same value). A spawned scroll stays 25 minutes or until the next
@@ -5333,25 +5333,33 @@ do
         local base = code:gsub("^BOSSDROP", ""):gsub("unlock$", "")
         return base ~= "" and base or code
     end
-    -- the game's Sub Abilities menu: the player's copy, else the original in ReplicatedStorage.Main
-    local function jutsuTab(root)
+    -- the game's menu tabs with timed scrolls (Sub Abilities, Weapons): the player's copy, else the original in
+    -- ReplicatedStorage.Main
+    local function menuTab(root, name)
         local main = root and root:FindFirstChild("Main")
         local ingame = main and main:FindFirstChild("ingame")
         local menu = ingame and ingame:FindFirstChild("Menu")
-        return menu and menu:FindFirstChild("JutsuTab")
+        return menu and menu:FindFirstChild(name)
+    end
+    local function gameTab(name)
+        return menuTab(LocalPlayer:FindFirstChildOfClass("PlayerGui"), name) or menuTab(ReplicatedStorage, name)
     end
     local function subMenu()
-        return jutsuTab(LocalPlayer:FindFirstChildOfClass("PlayerGui")) or jutsuTab(ReplicatedStorage)
+        return gameTab("JutsuTab")
     end
     -- the menu's button for a spawn entry (for the code, or the move it stands for); a hidden button is a move the
     -- game has taken out, so it does not count, except the five Kendo Arts moves (hidden, still in the game: see
     -- Kendo Arts below)
     local kendoCodes = { "swordair", "swordflame", "swordliquid", "swordshock", "swordstone" }
     local function subButton(code)
-        local tab = subMenu()
-        local button = tab and (tab:FindFirstChild(code) or tab:FindFirstChild(baseCode(code)))
-        if not (button and button:IsA("GuiObject")) then return nil end
-        return (button.Visible or table.find(kendoCodes, button.Name)) and button or nil
+        for _, name in ipairs({ "JutsuTab", "WeaponsTab" }) do
+            local tab = gameTab(name)
+            local button = tab and (tab:FindFirstChild(code) or tab:FindFirstChild(baseCode(code)))
+            if button and button:IsA("GuiObject") and (button.Visible or table.find(kendoCodes, button.Name)) then
+                return button, tab
+            end
+        end
+        return nil
     end
     local function owned(code)
         local st = statz()
@@ -5395,13 +5403,16 @@ do
     end
     -- the menu's sections ([Taijutsu-Arts], [Summoning]...): each button belongs to the header above it, by the menu's
     -- order (LayoutOrder under a layout, else the position); worked out again when the menu's children change
-    local sections, sectionsCount = {}, -1
+    local sectionsOf = {} -- [tab] = { count, sections }
     local function categoryOf(code)
-        local tab = subMenu()
+        local _, tab = subButton(code)
         if not tab then return nil end
         local children = tab:GetChildren()
-        if #children ~= sectionsCount then
-            sectionsCount, sections = #children, {}
+        local cached = sectionsOf[tab]
+        if not cached or cached.count ~= #children then
+            cached = { count = #children, sections = {} }
+            sectionsOf[tab] = cached
+            local sections = cached.sections
             local layout = tab:FindFirstChildWhichIsA("UIGridStyleLayout")
             local items = {}
             for _, c in ipairs(children) do
@@ -5426,7 +5437,8 @@ do
                 end
             end
         end
-        return sections[code] or sections[baseCode(code)]
+        local section = cached.sections[code] or cached.sections[baseCode(code)]
+        return section or (tab.Name == "WeaponsTab" and "Weapons" or nil)
     end
     -- what a move needs before it can be learnt: alljutsu.<code>.stats (level, ninjutsu, taijutsu, chi, ryo) and
     -- Story (a story rank, with the village unless any village will do; "Creator" ones have none)
@@ -5492,7 +5504,7 @@ do
         local now = clockMinutes()
         local menuThere = subMenu() ~= nil
         for _, c in ipairs(folder and folder:GetChildren() or {}) do
-            -- sub abilities only (everything if the game's menu is nowhere)
+            -- sub abilities and weapons only (everything if the game's menu is nowhere)
             if not menuThere or subButton(c.Name) then
                 local h, m = tostring(c.Value):match("^(%d+):(%d+)$")
                 if h then
@@ -5789,7 +5801,7 @@ do
     end
     local function kendoArts(on)
         kendoType(on)
-        local tab = jutsuTab(LocalPlayer:FindFirstChildOfClass("PlayerGui"))
+        local tab = menuTab(LocalPlayer:FindFirstChildOfClass("PlayerGui"), "JutsuTab")
         if not tab then return end
         local header = tab:FindFirstChild("QustahKendoArts")
         if not on then
@@ -7536,7 +7548,6 @@ do
         end
     end
     local ignored = setmetatable({}, { __mode = "k" })
-    local retryAt = setmetatable({}, { __mode = "k" }) -- one not taken in 20 s: left 10 s (farm and the rest go on)
     local function hasScroll(name) -- (the Scrolls page's check when it is there: it knows unlock / BOSSDROP names)
         if hub.ScrollOwned then return hub.ScrollOwned(name) end
         local s = statz()
@@ -7560,14 +7571,7 @@ do
         for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
             for _, v in ipairs(folder:GetChildren()) do
                 local sh = v:IsA("Model") and v:FindFirstChild("sh")
-                if
-                    sh
-                    and sh:IsA("BasePart")
-                    and sh.Position.Y > -1000
-                    and sh.Position.Y < 2000
-                    and not ignored[v]
-                    and os.clock() >= (retryAt[v] or 0)
-                then
+                if sh and sh:IsA("BasePart") and sh.Position.Y > -1000 and sh.Position.Y < 2000 and not ignored[v] then
                     if hasScroll(v.Name) then
                         ignored[v] = true
                     else
@@ -7576,9 +7580,9 @@ do
                         local camera = workspace.CurrentCamera
                         local cameraBefore = camera and camera.CFrame -- (put back once done, error or not: clickOn turns it)
                         local ok, err = pcall(function()
-                            -- as DogeHub: on it and clicking every frame until it is gone (taken, by u or anyone) or
-                            -- yours; one click right after the teleport can land before the server has u there
-                            local first, frames, started = true, 0, os.clock()
+                            -- as DogeHub: on it and clicking every frame until it is yours or gone (taken by anyone,
+                            -- despawned); no time cap, it keeps at it; one click right after the teleport can land before the server has u there
+                            local first, frames = true, 0
                             while
                                 hub.Running
                                 and (hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper)
@@ -7592,10 +7596,6 @@ do
                                     ignored[v] = true
                                     hub.LastGrab = v.Name
                                     notify("Scroll snipe", v.Name .. " collected", "scroll", "success")
-                                    break
-                                end
-                                if os.clock() - started > 20 then
-                                    retryAt[v] = os.clock() + 10
                                     break
                                 end
                                 -- 7 studs above it, not on it: the game's Char script notes a long teleport that lands
