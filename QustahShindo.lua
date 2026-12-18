@@ -6176,10 +6176,28 @@ do
         run.ready = size >= 40 and os.clock() - run.listSince >= 5
         return run.ready
     end
-    function sniper.find(code) -- the scroll in this server
-        for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
+    -- the scroll in this server: the model named by its code; with `any`, else any scroll model (one with an "sh"
+    -- part, as the snipe loop grabs) u don't own, in case the game names it otherwise
+    function sniper.find(code, any)
+        local folders = { workspace, workspace:FindFirstChild("GLOBALTIME") }
+        for _, folder in ipairs(folders) do
             local model = folder:FindFirstChild(code)
             if model and model:IsA("Model") and model:FindFirstChild("sh") then return model end
+        end
+        if not any then return end
+        for _, folder in ipairs(folders) do
+            for _, model in ipairs(folder:GetChildren()) do
+                local sh = model:IsA("Model") and model:FindFirstChild("sh")
+                if
+                    sh
+                    and sh:IsA("BasePart")
+                    and sh.Position.Y > -1000
+                    and sh.Position.Y < 2000
+                    and not owned(model.Name)
+                then
+                    return model
+                end
+            end
         end
     end
     -- minutes a scroll must still stay for a teleport there to make sense: the teleport (as timed) and 30 s to grab
@@ -6352,7 +6370,10 @@ do
         -- out now: the snipe loop grabs it; not in this server -> a new one at once (the game is loaded by now, see
         -- sniper.ready; 3 s only for one that has just come out, to reach us)
         sniper.sky(false)
-        if sniper.find(e.code) then return sniper.show("Grabbing " .. name) end
+        local found = sniper.find(e.code, true)
+        if found then
+            return sniper.show("Grabbing " .. name .. (found.Name ~= e.code and (" (as " .. found.Name .. ")") or ""))
+        end
         run.outSince = run.outSince or os.clock()
         if os.clock() - run.outSince < 3 then return sniper.show("Looking for " .. name) end
         if e.left < sniper.needs() then return sniper.show("Not here, no time for another server: " .. name) end
