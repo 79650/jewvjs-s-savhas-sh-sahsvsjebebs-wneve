@@ -251,7 +251,8 @@ local function placeName()
 end
 
 local queue = (syn and syn.queue_on_teleport) or queue_on_teleport or (fluxus and fluxus.queue_on_teleport)
-local hubQueued = false
+-- wanted: the hub should open again after the next teleport; done: queued for it in this server
+local hubQueue = { wanted = false, done = false }
 local hubStopFile = "QustahShindoHub.stop"
 local rellStopFile = "QustahShindoRELL.stop"
 local function queuePermission(path, allowed)
@@ -267,13 +268,18 @@ end
 local function guardQueue(path, code)
     return ("if not isfile or isfile(%q) then return end\n%s"):format(path, code)
 end
-local function queueHub() -- re-open the hub after a teleport
+-- Re-open the hub after a teleport. It is queued the moment a teleport starts (LocalPlayer.OnTeleport, as Infinite
+-- Yield's keepiy does), not when asked: on some executors a queue made long before is pushed out by scripts queued
+-- after it.
+local function queueHub()
     if env.QustahLoaderQueued then return end -- (the loader already does, for every game)
     if not queue or not (isfile and writefile and delfile) then return end
-    if not queuePermission(hubStopFile, true) or hubQueued then return end
-    local code = reloadSource()
-    local ok, result = pcall(queue, guardQueue(hubStopFile, code))
-    hubQueued = ok and result ~= false
+    if queuePermission(hubStopFile, true) then hubQueue.wanted = true end
+end
+function hubQueue.now()
+    if hubQueue.done or not hubQueue.wanted or env.QustahLoaderQueued then return end
+    local ok, result = pcall(queue, guardQueue(hubStopFile, reloadSource()))
+    hubQueue.done = ok and result ~= false
 end
 
 ----- Shared helpers -----
@@ -473,6 +479,9 @@ local function hubConnect(signal, fn)
     hub.Conns[#hub.Conns + 1] = c
     return c
 end
+hubConnect(LocalPlayer.OnTeleport, function(state)
+    if state == Enum.TeleportState.Started or state == Enum.TeleportState.InProgress then hubQueue.now() end
+end)
 local function whenVisible(object, fn)
     if not object then return fn end
     local visible = false
