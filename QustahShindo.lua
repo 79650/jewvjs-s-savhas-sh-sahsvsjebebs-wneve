@@ -6176,13 +6176,19 @@ do
         run.ready = size >= 40 and os.clock() - run.listSince >= 5
         return run.ready
     end
-    -- the scroll in this server: the model named by its code; with `any`, else any scroll model (one with an "sh"
-    -- part, as the snipe loop grabs) u don't own, in case the game names it otherwise
+    -- the scroll in this server: the model named by its code, out in the map (the game keeps scroll models stored far
+    -- below / above, -1000..2000 is out, as the snipe loop and DogeHub check); with `any`, else the game's own note
+    -- for it, else any scroll model out that u don't own, in case the game names it otherwise
+    local function outModel(model)
+        local sh = model and model:IsA("Model") and model:FindFirstChild("sh")
+        if not sh then return false end
+        return sh:IsA("BasePart") and sh.Position.Y > -1000 and sh.Position.Y < 2000
+    end
     function sniper.find(code, any)
         local folders = { workspace, workspace:FindFirstChild("GLOBALTIME") }
         for _, folder in ipairs(folders) do
             local model = folder:FindFirstChild(code)
-            if model and model:IsA("Model") and model:FindFirstChild("sh") then return model end
+            if outModel(model) then return model end
         end
         if not any then return end
         -- the game's own "<name> HAS SPAWNED" note for this server (GLOBALTIME.DOSPAWM, with its spot in pos): out
@@ -6194,16 +6200,7 @@ do
         end
         for _, folder in ipairs(folders) do
             for _, model in ipairs(folder:GetChildren()) do
-                local sh = model:IsA("Model") and model:FindFirstChild("sh")
-                if
-                    sh
-                    and sh:IsA("BasePart")
-                    and sh.Position.Y > -1000
-                    and sh.Position.Y < 2000
-                    and not owned(model.Name)
-                then
-                    return model
-                end
+                if outModel(model) and not owned(model.Name) then return model end
             end
         end
     end
@@ -6385,6 +6382,17 @@ do
         -- sniper.ready; 3 s only for one that has just come out, to reach us)
         sniper.sky(false)
         local found = sniper.find(e.code, true)
+        if found and found:IsA("ValueBase") then
+            -- only the game's note: its model has not reached us (too far off), so to the spot the note gives (7 studs
+            -- above, as the snipe loop); the model comes in there and the snipe loop takes it
+            local spot = found:FindFirstChild("pos")
+            local at = spot and spot.Value
+            local root = rootPart()
+            if typeof(at) == "CFrame" and root and (root.Position - at.Position).Magnitude > 60 then
+                tpTo(at + Vector3.new(0, 7, 0))
+            end
+            return sniper.show("Going to " .. name .. " (spawned here)")
+        end
         if found then
             return sniper.show("Grabbing " .. name .. (found.Name ~= e.code and (" (as " .. found.Name .. ")") or ""))
         end
