@@ -95,8 +95,6 @@ local function restoreAllNumeric()
 end
 local gui, statusLabel, questLabel, uiWindow
 local questStatus = "Waiting"
-local questWorldName = "none"
-local questDetails = ""
 local pressed, aiming = nil, nil
 local cursorPoint, cursorError
 local savedMouseBehavior, savedMouseIcon
@@ -104,17 +102,15 @@ local mouseOwned = false
 local status, shots, inputError = "Starting...", 0, nil
 local lastShotAt = os.clock() -- the last shot, or when auto fire was switched on
 local buttons = {}
-local spotFolder, spotFrom, spotRoot, spotMarker, spotBeam, spotTag
+local spotFolder, spotFrom, spotRoot, spotMarker, spotTag
 local spotKept -- the spot last marked: {world, range, position, floor}
 local spotLabel
-local spotStatus = "OFF"
 local clearSpot = function() end
 local updateButtons = function() end
 local alert = function() end -- Discord alerts (set up with the Discord report)
 local alerted = {} -- alert kinds already sent (each is sent once until it clears)
 local postLine = function() end -- a short Discord line (set up with the Discord report)
 local function clearAlert(kind) alerted[kind] = nil end
-local aimSummary = function() return "Arrow tracing disabled" end
 local restorePassable = function() end -- "Shoot through parts" (set up before the shooting loop)
 local diamondReturn = function() end
 local setupDiamondCard
@@ -125,14 +121,11 @@ local hatchView = {opened = 0, spent = 0, lastPet = "—", counts = {}, sessionC
 local hatchRemaining, hatchTotal, hatchBatches = 0, 0, 0
 local hatchAmount, hatchBatchSize = 50, 50
 local hatchReserve = 0
-local lastRender, lastHeartbeat = os.clock(), os.clock()
 local scan = {total = 0, inRange = 0, nearest = math.huge, mapped = false}
 local cameraBind = "TargetLookCenter"
 local performanceRestore = function() end
 local setFPS = function() end
 local blackGui
-local idleStatus = "Waiting for idle"
-local idlePulses = 0
 local nativeInput = type(mouse1press) == "function" and type(mouse1release) == "function"
 
 do
@@ -227,7 +220,6 @@ local silentUntil = 0
 local shotOut = false -- a cheap first test for the hooks
 local silentHook, silentCallHook -- the original __index / __namecall, once the hooks are in
 local silentProblem
-local silentReads = {} -- what the game read during the last silent shot: name -> times
 local silentReady -- (set below, with its helpers in their own scope)
 do
     local mouseClasses = {PlayerMouse = true, Mouse = true}
@@ -236,9 +228,6 @@ do
         local from = camera and camera.CFrame.Position or target.Position
         local direction = target.Position - from
         if direction.Magnitude > 0.001 then return from, direction end
-    end
-    local function noteRead(name)
-        silentReads[name] = (silentReads[name] or 0) + 1
     end
     silentReady = function()
         if silentHook then return true end
@@ -253,7 +242,6 @@ do
                 if shotOut and os.clock() < silentUntil and not checkcaller() and type(key) == "string"
                     and mouseClasses[index(self, "ClassName")] then
                     local target = silentTarget
-                    noteRead("mouse." .. key)
                     if target and target.Parent and (key == "Hit" or key == "Target" or key == "UnitRay") then
                         local from, direction = silentRay(target)
                         if from then
@@ -271,7 +259,6 @@ do
                         local method = getnamecallmethod()
                         if method == "ViewportPointToRay" or method == "ScreenPointToRay" or method == "GetMouseLocation"
                             or method == "Raycast" or method == "FireServer" or method == "InvokeServer" then
-                            noteRead(index(self, "ClassName") .. ":" .. method)
                             local target = silentTarget
                             if target and target.Parent and (method == "ViewportPointToRay" or method == "ScreenPointToRay") then
                                 local from, direction = silentRay(target)
@@ -295,18 +282,11 @@ end
 -- a silent shot: the hooks answer from now until a moment after the button goes up (see the shooting loop)
 local function silentShot(part)
     silentTarget, silentUntil = part, os.clock() + 1
-    table.clear(silentReads)
     shotOut = true
 end
 local function silentDone()
     silentUntil = os.clock() + 0.3
     task.delay(0.35, function() if os.clock() >= silentUntil then shotOut = false end end)
-end
-local function silentReport()
-    local list = {}
-    for name, times in pairs(silentReads) do list[#list + 1] = name .. " x" .. times end
-    table.sort(list)
-    return #list > 0 and table.concat(list, ", ") or "nothing read (the bow may aim on the server or by another way)"
 end
 local function silentMode()
     return state.silent and silentHook ~= nil
@@ -563,13 +543,6 @@ local function flag(name, on)
         if obj.Value ~= original then obj.Value = original end
     end
 end
--- the value the game gave, whatever this script has set locally
-local function realFlag(name)
-    local obj = player:FindFirstChild(name)
-    if not obj or not obj:IsA("BoolValue") then return false end
-    if originals[obj] ~= nil then return originals[obj] end
-    return obj.Value
-end
 local function applyNumeric()
     local tool = weapon()
     local projectile = tool and tool:FindFirstChild("ProjectileSpeed")
@@ -782,17 +755,11 @@ end
 -- Separate from bow callback activity; that alone does not prove engine input.
 connect(player.Idled, function()
     if not running or not state.idle then return end
-    local ok, err = pcall(function()
+    pcall(function()
         local virtualUser = game:GetService("VirtualUser")
         virtualUser:CaptureController()
         virtualUser:ClickButton2(Vector2.new(0, 0))
     end)
-    if ok then
-        idlePulses = idlePulses + 1
-        idleStatus = "Input sent (not verified)"
-    else
-        idleStatus = "Unavailable: " .. tostring(err)
-    end
 end)
 
 local function make(class, props, parent)
@@ -894,8 +861,7 @@ local function finishHatch(message, why)
 end
 local function updateHatchPrice()
     local eggs = hatchStorage:FindFirstChild("Eggs")
-    local price, currency = eggPrice(eggs and eggs:FindFirstChild(selectedEgg))
-    local unit = currency and currency:lower()
+    local price = eggPrice(eggs and eggs:FindFirstChild(selectedEgg))
     local function fmt(n)
         return (string.format("%.0f", n):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
     end
@@ -1077,7 +1043,6 @@ do
             {x = x + h * dz / d, z = z - h * dx / d}
     end
     spotText = function(message, current,best,total,change)
-        spotStatus = message
         if state.ui.spotTileRow then state.ui.spotTileRow.Visible=current~=nil and state.spot end
         if state.ui.spotMetrics then
             for i,element in ipairs(state.ui.spotMetrics) do
@@ -1094,7 +1059,7 @@ do
         spotKept = nil
         if spotFrom then spotFrom:Destroy() end
         if spotFolder then spotFolder:Destroy() end
-        spotFolder, spotFrom, spotRoot, spotMarker, spotBeam, spotTag = nil, nil, nil, nil, nil, nil
+        spotFolder, spotFrom, spotRoot, spotMarker, spotTag = nil, nil, nil, nil, nil
         spotText("")
         if state.spotCoverage then state.spotCoverage:Set(0) end
     end
@@ -1184,7 +1149,7 @@ do
                 Transparency = 0.15}, spotFolder)
             local to = make("Attachment", {}, spotMarker)
             spotFrom = make("Attachment", {Name = "QustahSpotFrom"}, root)
-            spotBeam = make("Beam", {Name = "SpotLine", Attachment0 = spotFrom, Attachment1 = to,
+            make("Beam", {Name = "SpotLine", Attachment0 = spotFrom, Attachment1 = to,
                 FaceCamera = true, Width0 = 0.18, Width1 = 0.18, LightEmission = 1,
                 Color = ColorSequence.new(Color3.fromRGB(100, 220, 180)),
                 Transparency = NumberSequence.new(0.2)}, spotFolder)
@@ -1366,7 +1331,7 @@ do
     local function snapshot()
         local values, spent = {}, {}
         for _, item in ipairs(tracked) do values[item.name] = item.read() end
-        for currency, amount in pairs(hatchSpent) do spent[currency] = amount end
+        spent = table.clone(hatchSpent)
         return values, spent
     end
     reportStart.values, reportStart.spent = snapshot()
@@ -1435,7 +1400,7 @@ end
         if type(observed.pets) == "string" and type(current.pets) == "string" and observed.pets ~= current.pets then
             local old = {}
             for record in observed.pets:gmatch("[^=]+") do
-                local id, kind, flag = record:match("^([^+]+)%+([^+]+)%+[^+]+%+([^+]+)%+")
+                local id, _, flag = record:match("^([^+]+)%+([^+]+)%+[^+]+%+([^+]+)%+")
                 if id then old[id] = flag end
             end
             for record in current.pets:gmatch("[^=]+") do
@@ -1748,7 +1713,7 @@ end
             end
             if simpleReport then removeMedia() end
             local url = messageId and (webhookUrl .. "/messages/" .. messageId .. "?with_components=true") or (webhookUrl .. "?wait=true&with_components=true")
-            for attempt = 1, 3 do
+            for _ = 1, 3 do
                 local response = httpRequest({Url = url, Method = messageId and "PATCH" or "POST", Headers = {["Content-Type"] = "application/json"}, Body = HttpService:JSONEncode(payload)})
                 local code = tonumber(response.StatusCode or response.Status)
                 if code == 429 then
@@ -1849,12 +1814,10 @@ task.spawn(function()
     while running do
         local damage=tonumber(env.QustahReportingInfrastructure:Read("Damage"))
         local active=state.auto and not state.chestTrip and not (uiWindow and uiWindow.visible)
-        if not active or not wasActive or damage==nil then
+        if not active or not wasActive or damage==nil or (lastDamage~=nil and damage<lastDamage) then
             lastGain=os.clock(); clearAlert("noProgress")
         elseif lastDamage~=nil and damage>lastDamage then
             if alerted.noProgress then postLine("Farm resumed · damage increasing") end
-            lastGain=os.clock(); clearAlert("noProgress")
-        elseif lastDamage~=nil and damage<lastDamage then
             lastGain=os.clock(); clearAlert("noProgress")
         elseif damage~=nil and lastDamage~=nil and os.clock()-lastGain>=60 and os.clock()-lastShotAt<60 then
             alert("noProgress","No damage increase for 60 seconds","Auto Aim/Fire is sending input, but the local damage counter is not increasing.")
@@ -1885,13 +1848,11 @@ end)
 -- switches off and an alert says so. Each shinify is posted to Discord.
 local shinifyOnly = {} -- kind names (lower case) -> true; empty = every kind
 local shinifyNever = {dragon = true} -- kind names (lower case) never shinified (the "Never these pets" box)
-local shinifyStatus = "OFF"
 local shinifyLabel
 local shinifyCount = 0
 -- (own scope: see the 200-local note at the menu)
 do
     local function shinifyText(message)
-        shinifyStatus = message
         local display=message=="OFF" and "" or message
         state.ui.label(shinifyLabel,display)
     end
@@ -2544,7 +2505,7 @@ do
             while running do
                 task.wait(1)
                 if running then
-                    local ok, err = env.QustahWatchdog:Call("Quest overview",refreshQuestOverview)
+                    local ok = env.QustahWatchdog:Call("Quest overview",refreshQuestOverview)
                     if not ok then
                         markStructure()
                         for _, element in pairs(worldLabels) do pcall(function() element:Set("Quest overview unavailable") end) end
@@ -2903,7 +2864,7 @@ do
             solo=v==true
             if solo and #Players:GetPlayers()>1 then returnChest("Paused | Other player in server") end
         end})
-        local function pickupToggle(kind, field, value)
+        local function pickupToggle(_kind, field, value)
             pickups[field]=value==true
             pickups.nextScan=0
             if trip and trip.pickup and not pickups:active() then returnChest("") end
@@ -3617,7 +3578,7 @@ do
     local mainAge=connectionCard:Info({Title="Last update",Value="—"})
     local collectionLabel=connectionCard:Label({Text="Collections · Not sent yet"})
     local collectionAge=connectionCard:Info({Title="Last update",Value="—"})
-    local function reportLine(name,enabled,message,at)
+    local function reportLine(name,enabled,message,_at)
         local role=not enabled and "muted" or (message:match("^Updated") and "accent" or
             ((message:find("failed") or message:find("HTTP") or message:find("missing") or message:find("not found") or message:find("Invalid") or message:find("forbidden")) and "danger" or "muted"))
         local value=not enabled and "Disabled" or (message:match("^Updated") and "Connected" or message)
@@ -3762,9 +3723,6 @@ do
         end
     end)
 
-    -- Observe frame activity for diagnostics without requiring render events to fire.
-    connect(RunService.RenderStepped, function() lastRender = os.clock() end)
-    connect(RunService.Heartbeat, function() lastHeartbeat = os.clock() end)
     local function blocked()
         if uiWindow and uiWindow.visible then return true end
         if (not focused and not state.background) or Input:GetFocusedTextBox() or GuiService.MenuIsOpen then return true end
@@ -3787,7 +3745,6 @@ do
         local humanoid = character and character:FindFirstChildOfClass("Humanoid")
         if not root or not humanoid or humanoid.Health <= 0 then questText("Waiting for character"); return end
         local world = worldFolder(root)
-        questWorldName = world and world.Name or "none"
         if not world then questText("No nearby world found"); return end
         local storage = game:GetService("ReplicatedStorage")
         local quests = storage:FindFirstChild("Quests")
@@ -3799,7 +3756,7 @@ do
             questText("Waiting for quest data"); return
         end
         local total, activeCount, completed, missing = 0, 0, 0, 0
-        local pending, details = nil, {}
+        local pending = nil
         for _, quest in ipairs(quests:GetChildren()) do
             local target = quest:FindFirstChild("Target")
             -- Use the game's world metadata, never guessed quest-name prefixes.
@@ -3808,7 +3765,6 @@ do
                 local value = misc:FindFirstChild(quest.Name)
                 if value and value:IsA("StringValue") then
                     local level, progress = value.Value:match("^(%d+)=(.+)$")
-                    details[#details + 1] = quest.Name .. ": " .. value.Value
                     if level and tonumber(level) >= 1 then
                         if state.ui.questComplete(level,progress) then completed=completed+1
                         elseif tonumber(progress) then activeCount = activeCount + 1
@@ -3821,11 +3777,9 @@ do
                     else missing = missing + 1 end
                 else
                     missing = missing + 1
-                    details[#details + 1] = quest.Name .. ": missing local data"
                 end
             end
         end
-        questDetails = table.concat(details, " | ")
         if pending then
             -- One request per tick. Existing active quests, including quests from
             -- other worlds, are neither reset nor abandoned.
@@ -3981,7 +3935,7 @@ do
                 applyFlags()
                 if state.chestTrip then aiming = nil; release(); freeCursor(); return end
                 if not state.auto then text("Auto aim + fire OFF"); aiming = nil; release(); freeCursor(); return end
-                local tool, root, range, fire = weapon()
+                local tool, root, range = weapon()
                 local world = worldFolder(root)
                 if blocked() then text("Paused: focus / menu / typing"); aiming = nil; release(); return end
                 if not tool then text("Equip your bow"); aiming = nil; release(); return end

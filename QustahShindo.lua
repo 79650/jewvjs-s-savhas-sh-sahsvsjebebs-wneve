@@ -4325,7 +4325,6 @@ do
     end, { Tab = "Farm" })
 
     local Conf = QuestPage:Card({ Title = "Farm options", Icon = "hammer-wrench", Side = "Right" })
-    pages.FarmOptions = Conf
     Conf:Toggle({
         Title = "Legacy farm mode",
         Desc = "M1 + E, stays close",
