@@ -7527,6 +7527,17 @@ do
         local u = s and s:FindFirstChild("unlocked")
         return u and (u:FindFirstChild(name) or u:FindFirstChild(name .. "scroll"))
     end
+    -- a player's click on a part: the camera turned onto it, then the mouse moved there and pressed (VirtualInputManager)
+    local function clickOn(part)
+        local cam = workspace.CurrentCamera
+        local input = game:GetService("VirtualInputManager")
+        cam.CFrame = CFrame.lookAt(cam.CFrame.Position, part.Position)
+        local point, onScreen = cam:WorldToViewportPoint(part.Position)
+        if not onScreen then return end
+        input:SendMouseMoveEvent(point.X, point.Y, game)
+        input:SendMouseButtonEvent(point.X, point.Y, 0, true, game, 1)
+        input:SendMouseButtonEvent(point.X, point.Y, 0, false, game, 1)
+    end
     loop("Scroll snipe", 0.1, function()
         local on = hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper
         if not on or hub.FarmBusy or (hub.MentorBusy and hub.MentorBusy()) or inMission() then return end
@@ -7542,7 +7553,7 @@ do
                         local ok, err = pcall(function()
                             -- as DogeHub: on it and clicking every frame until it is gone (taken, by u or anyone) or
                             -- yours; one click right after the teleport can land before the server has u there
-                            local first = true
+                            local first, frames = true, 0
                             while
                                 hub.Running
                                 and (hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper)
@@ -7562,9 +7573,12 @@ do
                                 -- click still reaches it from there
                                 tpTo(sh.CFrame + Vector3.new(0, 7, 0))
                                 local cd = sh:FindFirstChildWhichIsA("ClickDetector")
-                                if cd and fireclickdetector then pcall(fireclickdetector, cd) end
+                                if cd and fireclickdetector then pcall(fireclickdetector, cd, 0) end
                                 if first then combat("mouse1", true) end
-                                first = false
+                                -- and a real click on it, as a player does (camera turned onto it, the mouse sent
+                                -- there): for executors whose fireclickdetector does not reach the server
+                                if frames % 6 == 0 then pcall(clickOn, sh) end
+                                first, frames = false, frames + 1
                                 task.wait()
                             end
                             if hasScroll(v.Name) then ignored[v] = true end
