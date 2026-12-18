@@ -308,7 +308,7 @@ local function missionUI()
     return m and m:FindFirstChild("ingame") and m.ingame:FindFirstChild("Missionstory")
 end
 -- Mission state: the game's own "currentmission" value (ObjectValue). The mission UI stays open after a mission ends, so it is not reliable;
--- if currentmission is missing (older builds etc.) the mission UI is used as a fallback.
+-- if currentmission is missing the mission UI is used as a fallback.
 local function currentMission()
     local cm = LocalPlayer:FindFirstChild("currentmission")
     if cm and cm:IsA("ObjectValue") then return cm.Value, true end
@@ -378,7 +378,7 @@ local function mapList(list, fn)
     return out
 end
 -- anyHealth: also count mobs whose health is 0 on the client but which are still alive on the server.
--- (We set their health to 0 locally while attacking; the Humanoid is removed once the mob really dies. DogeHub checks the same thing.)
+-- (We set their health to 0 locally while attacking; the Humanoid is removed once the mob really dies.)
 local function validNPC(v, anyHealth)
     return v:IsA("Model")
         and v:FindFirstChild("npctype")
@@ -584,8 +584,7 @@ end
 -- Safe zone: an 85x85 client-side floor. You can move freely on it (no constant teleporting);
 -- if you walk off or fall, you are put back in the middle.
 local safeSize = Vector3.new(85, 2, 85)
--- Distance from the root part to the feet while standing. Reading the animated leg position is unreliable
--- (QustahInfo measured 3.26 while running and 2.04 while falling; the real floor distance was 2.88), so the rig's own size is used:
+-- Distance from the root part to the feet while standing, from the rig's size (the animated legs are unreliable):
 -- R6: half the root + leg height (0.96 + 1.92 = 2.88) · R15: HipHeight + half the root.
 local function rootToFeet(c, r)
     local h = c:FindFirstChildOfClass("Humanoid")
@@ -700,8 +699,8 @@ hubConnect(RunService.Heartbeat, function()
 end)
 
 -- attack an NPC: stand above / behind it, face it, press keys + M1
-local Attack = { Height = 0, Distance = 10, Mode = "Legacy (M1 + E)" } -- Height / Distance are fixed (no setting); Legacy is on by default (as in DogeHub)
--- Melee / Legacy distance depends on the fighting style (as in DogeHub): short-range styles 7, others 10 studs
+local Attack = { Height = 0, Distance = 10, Mode = "Legacy (M1 + E)" } -- Height / Distance are fixed (no setting); Legacy is on by default
+-- Melee / Legacy distance depends on the fighting style: short-range styles 7, others 10 studs
 local shortStyles = { [""] = true, boxing = true, jeetkunedo = true, muaythai = true, mma = true }
 local function meleeDistance()
     local st = LocalPlayer:FindFirstChild("statz")
@@ -729,7 +728,7 @@ local function attackNPC(v)
     end
     pcall(function()
         v.Humanoid.Health = -v.Humanoid.Health
-    end) -- set health to its negative, as NukePlat does (client side)
+    end) -- set health to its negative (client side)
     hub.AuraTarget = v -- let the kill aura hit the farm's current target
 end
 
@@ -908,7 +907,7 @@ Window = Lib:CreateWindow({
     EdgeGradient = false,
     BackgroundTransparency = 0.05,
     Defaults = defaultFlags,
-    ResetButtons = false, -- no reset icons for now (an element can ask for one with Reset = true)
+    ResetButtons = false, -- no reset icons (an element can ask for one with Reset = true)
     OnClose = function()
         if unloadThis then unloadThis() end
     end,
@@ -923,8 +922,6 @@ local function reportFileErrors()
 end
 reportFileErrors()
 
--- Session: account created, executor, menu size, then Rank, then the user / game / place ids (no Modules card);
--- Activity under Server: what the hub did lately (its notifications, with their time)
 do
     local dashboard = Window:DashboardTab({
         Modules = false,
@@ -987,10 +984,8 @@ local pages = {
     Aim = Tabs.Combat:Page("Aim", { Compact = true }),
     Defense = Tabs.Combat:Page("Defense", { Compact = true }),
     Styles = Tabs.Combat:Page("Styles", { Compact = true }),
-    -- Server tab: Servers (browser, options, job id) and Teleports (places, NPCs, spots)
     Servers = Tabs.Server:Page("Servers", { Compact = true }),
 }
--- Player tab: General (game features), Movement, Mechanics and Look (Teleports is on the Server tab)
 local playerPage = Tabs.Player:Page("General")
 local movementPage = Tabs.Player:Page("Movement", { Compact = true })
 local mechPage = Tabs.Player:Page("Mechanics", { Compact = true })
@@ -1829,7 +1824,6 @@ do
         hub.Cleanup[#hub.Cleanup + 1] = releaseIdle
     end
 
-    -- spectate
     local Spectating = nil
     local function spectate(plr)
         Spectating = plr
@@ -2539,8 +2533,6 @@ do
         local Visuals = Tabs.Visuals
         local EspPage = Visuals:Page("ESP")
 
-        -- Card tabs: ESP (Range / Performance), Elements (Text / Health / Mode) on the left; Preview and Chams (Fill / Outline)
-        -- on the right; Target pins below.
         local General = EspPage:Card({ Title = "ESP", Icon = "user-multiple", Side = "Left" })
         General:Toggle({
             Title = "ESP enabled",
@@ -2823,7 +2815,7 @@ do
                 return math.clamp(tonumber(v) or 100, 10, 100) / 100
             end -- percent → 0.1 .. 1
             -- Bar colours, styles and opacity: set from the capsules on the ESP preview. They have no row of their own in the
-            -- menu (Window:Value), but are saved with profiles under the same flags as before.
+            -- menu (Window:Value), but are saved with profiles under their own flags.
             Window:Value({ Flag = "esp_hpcolors", Default = "Ice", Callback = set("HealthPreset") })
             Window:Value({ Flag = "esp_hpstyle", Default = "Smooth", Callback = set("HealthBarStyle") })
             Window:Value({
@@ -3393,7 +3385,6 @@ do
             Callback = set("ClickTPDistance"),
         })
 
-        -- Puppet Jump and Wider dash: their on / off switch sits in the card header
         -- Panic TP: one key sends u far up into the sky, the other drops u onto a random spawn point (both only
         -- while Enabled is on; no key is bound until u pick one)
         local panic = { on = false, height = 50000000000 }
@@ -3691,7 +3682,6 @@ do
     end
 
     ----- Server -----
-    -- Layout C: server browser on the left (fill bar + ping + one-click Join), Options and Job ID on the right.
     local Server = pages.Servers
     local SrvCard = Server:Card({ Title = "Servers", Icon = "server", Desc = "Pick by players nd ping" })
 
@@ -3910,7 +3900,7 @@ do
         Scroll = false,
         Boss = false,
         BossSpecific = false,
-        BossSel = {}, -- as in DogeHub: Specific (multi-select) / Random
+        BossSel = {}, -- Specific (multi-select) / Random
         StuckAfter = 60, -- cancel stuck missions (no setting, handled internally)
         Stats = {},
         AutoRank = false,
@@ -4151,7 +4141,7 @@ do
         local list = missionMobs()
         if #list > 0 then leaveSafe() end
         for _, v in ipairs(list) do
-            -- As in DogeHub: keep hitting until the mob's Humanoid is removed (it died on the server) or the mission ends.
+            -- Keep hitting until the mob's Humanoid is removed (it died on the server) or the mission ends.
             -- Health is not checked: we set it to 0 locally so it always looks "dead", which made us leave before the boss was killed.
             while
                 flagFn()
@@ -4248,7 +4238,6 @@ do
         if not ok then error(err, 0) end
     end)
 
-    -- Like DogeHub's "Quests" page: Auto Farm · Configurations · Boss Farm Settings
     local autoFarmCard = QuestPage:Card({ Title = "Auto farm", Icon = "robot" })
     local function farmToggle(card, title, key, desc)
         card:Toggle({
@@ -4444,7 +4433,6 @@ do
     end
     hubConnect(workspace.ChildAdded, watchBossFolder)
 
-    -- Progression: auto rank and auto stats in one card (Rank / Stats), the level as a bar
     local progression = QuestPage:Card({ Title = "Progression", Icon = "trophy", Side = "Right" })
     local growTabs = progression:Tabs({ "Rank", "Stats" })
     local levelBar = growTabs.Rank:Progress({ Title = "Level", Value = 0, Max = 1000 })
@@ -4557,9 +4545,6 @@ do
 
     ----- Mentor -----
     local mentors = { "Narumaki", "Jiso Seishin", "Shindai Akuma", "Ryuji Kenichi", "Bruce Kenichi" }
-    -- Layout A: on the left the Mentor card with two tabs (Auto: the switch, today's five, Go to mentor; Kenjutsu: each
-    -- slot's training out of 5 and its Train button); on the right your mentor's card (only your own mentor trains you
-    -- until you reset it): the running training, what comes next and when the day resets
     do
         local mentorCard = MentorPage:Card({ Title = "Mentor", Icon = "graduation-cap" })
         local mentorTabs = mentorCard:Tabs({ "Auto", "Kenjutsu" })
@@ -4763,7 +4748,7 @@ do
     local function doing(task)
         return farm.MentorTask == task
     end
-    -- where the kunai targets stand, from each map's mentor (as DogeHub has them)
+    -- where the kunai targets stand, from each map's mentor
     local kunaiSpots = {
         [5451398863] = { "Narumaki", Vector3.new(-22, 0, -45) },
         [6901575446] = { "Jiso Seishin", Vector3.new(50, 0, 10) },
@@ -5894,7 +5879,7 @@ if Tabs.Spin then -- main menu only
     end
 
     -- single loop: for every enabled category, spin in turn until the wanted result arrives
-    -- A category that is on but has an empty "Wanted" or "Slots" list is skipped (an empty list used to count as "got it" and saved / left).
+    -- A category that is on but has an empty "Wanted" or "Slots" list is skipped.
     local categories = {
         { on = "Element", flag = "is_elem_on", wanted = "Elements", slots = "ElemSlots", label = "Elements" },
         { on = "Bloodline", flag = "is_bl_on", wanted = "Bloodlines", slots = "BlSlots", label = "Bloodlines" },
@@ -6288,7 +6273,7 @@ if Tabs.Spin then -- main menu only
     end
 
     ----- Auto Spin RELL -----
-    -- Auto Spin RELL now loads from its own raw link (not embedded in this script) and reloads itself from that link after a rejoin
+    -- Auto Spin RELL loads from its own raw link and reloads itself from it after a rejoin
     local rellLink =
         "https://raw.githubusercontent.com/79650/dg3b2352313124scjd3124sanhgcdsahncdas457hs1amgdcankjcj/refs/heads/main/rellauto"
     local function openRell()
@@ -6339,7 +6324,6 @@ if Tabs.Spin then -- main menu only
     end
     local RellCard =
         RellPage:Card({ Title = "Auto spin RELL", Icon = "frog", Desc = "Spins bloodlines till u get RELL" })
-    -- Open and Stop side by side
     local rellRow = RellCard:Row({ Widths = { 2, 1 } })
     rellRow:Button({
         Title = "Open auto spin RELL",
@@ -6431,9 +6415,6 @@ do
     local playerTab = playerPage -- Game · NPC kill aura · Scroll snipe, with Misc / Spectate below
     local shindo = { NoCombat = false, Unbreak = false }
 
-    -- Combat › Defense: one card with two tabs, Block (unbreakable blocks, block wear; Auto Perfect Block is added
-    -- below them, in Mechanics) and Misc (disable in combat, immortal, bounty alert). Player › General keeps display
-    -- rank and anti-AFK (the kill aura is in Farm › Quests › Farm options)
     local defenseCard = pages.Defense:Card({ Title = "Defense", Icon = "shield-half", Side = "Left" })
     local defenseTabs = defenseCard:Tabs({ "Block", "Misc" })
     local Game, Block = defenseTabs.Misc, defenseTabs.Block
@@ -6538,7 +6519,6 @@ do
         shindo.Wear = shindo.Unbreak and 0 or 1 / blockHP
         if shindo.Wear < 1 then pcall(applyWear) end
     end
-    -- regen
     shindo.RegenBlocking, shindo.Regen, shindo.RegenTick = false, 1, 0.4
     local canRegen = type(debug) == "table"
         and type(debug.getupvalue) == "function"
@@ -6710,7 +6690,7 @@ do
 
     local Aura = PlayerCard
     -- Kill aura: hits only the current target. If the farm is attacking a mob it is that mob, otherwise the closest valid NPC.
-    -- The target's "antiexploit" is removed and its health is set to its negative, as NukePlat does (Health = -Health, 5 times; client side).
+    -- The target's "antiexploit" is removed and its health is set to its negative (Health = -Health, 5 times; client side).
     -- Runs when either Player > NPC kill aura or Farm > Configurations is on.
     local function isValidNPC(npc)
         if not npc:IsA("Model") then return false end
@@ -7063,7 +7043,6 @@ do
         local wanted = workspace:FindFirstChild("WANTED")
         local board = wanted and (wanted:FindFirstChild("Model") or wanted)
         if board and partOf(board) then out[#out + 1] = { "Wanted", board, CFrame.new(0, 3, 6) } end
-        -- spawn points
         local spawns = workspace:FindFirstChild("spawns")
         for _, sp in ipairs(spawns and spawns:GetChildren() or {}) do
             if partOf(sp) then out[#out + 1] = { "Spawn · " .. sp.Name, sp } end
@@ -7148,9 +7127,6 @@ do
 end
 
 ----- Character colors -----
--- Layout B: Character colors (a 3D preview of you, then one colour box per part - Hair, Body, Beard - each with its own
--- Apply while changed, and Reset), Rainbow (its switch in the title, which parts, how fast), and Outfit on the right (its four slots as
--- boxes, the number for the picked one, Put on / Take off).
 -- Colours go through the game's own remote: startevent:FireServer(part, "r,g,b") with values 0-1. Rainbow cycles the
 -- hue on a timer; turning it off (or unloading) puts back the colours you had before.
 do
@@ -8420,7 +8396,6 @@ do
     end) -- if the menu loads late, read the lists once more
 end
 
------ Startup -----
 ----- Mechanics (Player) · Skill speed · Low HP reset · Graphics / FPS drop fixes (Visuals) · Outfit (Player › Colors) -----
 do
     local function disconnectList(list)

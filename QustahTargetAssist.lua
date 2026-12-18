@@ -2045,7 +2045,7 @@ do
     end)
 end
 
--- DIAMOND TP BEGIN: independent movement only; existing targeting/input/hooks are unchanged.
+----- Diamond TP -----
 do
     local enabled, metallicEnabled = false, false
     local soloOnly = true
@@ -2256,7 +2256,6 @@ do
         end
     end)
 end
--- DIAMOND TP END
 
 uiWindow = Lib:CreateWindow({
     Title = "Qustāh", Version = "V4", Folder = "QustahTargetAssist",
