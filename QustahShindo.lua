@@ -6005,7 +6005,7 @@ do
     -- Max servers, then that one is left for this spawn. When several are due at once, the map with the most of them
     -- comes first. After a grab, a next one on the same map is waited for here or in a new server (Same map). While
     -- waiting it can sit far up in the sky (as Panic TP) and comes down just before the spawn. The hub opens again
-    -- after each teleport; the settings and the session (tries, skipped, got) are kept in a file so it goes on there.
+    -- after each teleport; the settings and the state (tries, skipped, teleport time) are kept in a file so it goes on there.
     sniper.file = "QustahShindo/sniper.json"
     sniper.cfg = {
         On = false,
@@ -6016,9 +6016,6 @@ do
         Sky = true,
         Target = "",
         Tries = 0,
-        Got = 0,
-        Hops = 0,
-        Last = "",
         Skip = {},
         Travel = 60, -- seconds a teleport takes here (an average of the last ones)
         LeftAt = 0, -- os.time() of the last teleport, to time it once the hub is open again
@@ -6068,7 +6065,7 @@ do
         Callback = function(v)
             local c = sniper.cfg
             if v and not c.On and not sniper.loading then -- a new session (not the one restored after a teleport)
-                c.Got, c.Hops, c.Last, c.Tries, c.Target, c.Skip = 0, 0, "", 0, "", {}
+                c.Tries, c.Target, c.Skip = 0, "", {}
             end
             setting("On")(v)
             if v then sniper.run.done = false end
@@ -6077,7 +6074,6 @@ do
         end,
     })
     sniper.status = sniperTab:Info({ Title = "Status", Value = "Off" })
-    sniper.session = sniperTab:Info({ Title = "Session", Value = "" })
     sniperTab:Divider({ Title = "Servers" })
     sniperTab:Dropdown({
         Title = "Same map next",
@@ -6138,16 +6134,6 @@ do
 
     function sniper.show(text)
         sniper.status:Set(text)
-        local c = sniper.cfg
-        sniper.session:Set(
-            c.Got
-                .. " got · "
-                .. c.Hops
-                .. " servers · tp ~"
-                .. c.Travel
-                .. " s"
-                .. (c.Last ~= "" and (" · last: " .. c.Last) or "")
-        )
     end
     function sniper.find(code) -- the scroll in this server
         for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
@@ -6228,10 +6214,7 @@ do
         return first, firstId, any
     end
     function sniper.got(code)
-        local c = sniper.cfg
         sniper.run.grabbed = true
-        c.Got, c.Last = c.Got + 1, nameOf(code)
-        sniper.save()
         notify("Scroll sniper", nameOf(code) .. " got", "scroll-text", "success")
     end
     -- Wait in da sky: up (as Panic TP) while a spawn is a while away, back where it was just before it
@@ -6267,7 +6250,7 @@ do
         local ok, err = hub.Maps.travel(id, true)
         if not ok then return sniper.show("Can't go: " .. err) end
         run.leftAt = os.clock()
-        c.Hops, c.LeftAt = c.Hops + 1, os.time()
+        c.LeftAt = os.time()
         sniper.save()
         run.leaving = (why and (why .. ", ") or "") .. "new private server on " .. name
         sniper.show(run.leaving)
