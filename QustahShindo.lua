@@ -7499,57 +7499,49 @@ do
         end
     end
     local ignored = setmetatable({}, { __mode = "k" })
-    local retryAfter = setmetatable({}, { __mode = "k" })
     local function hasScroll(name) -- (the Scrolls page's check when it is there: it knows unlock / BOSSDROP names)
         if hub.ScrollOwned then return hub.ScrollOwned(name) end
         local s = statz()
         local u = s and s:FindFirstChild("unlocked")
         return u and (u:FindFirstChild(name) or u:FindFirstChild(name .. "scroll"))
     end
-    loop("Scroll snipe", 0.3, function()
+    loop("Scroll snipe", 0.1, function()
         local on = hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper
         if not on or hub.FarmBusy or (hub.MentorBusy and hub.MentorBusy()) or inMission() then return end
         for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
             for _, v in ipairs(folder:GetChildren()) do
                 local sh = v:IsA("Model") and v:FindFirstChild("sh")
-                if
-                    sh
-                    and sh:IsA("BasePart")
-                    and sh.Position.Y > -1000
-                    and sh.Position.Y < 2000
-                    and not ignored[v]
-                    and os.clock() >= (retryAfter[v] or 0)
-                then
+                if sh and sh:IsA("BasePart") and sh.Position.Y > -1000 and sh.Position.Y < 2000 and not ignored[v] then
                     if hasScroll(v.Name) then
                         ignored[v] = true
                     else
                         hub.ScrollBusy = true
                         local ok, err = pcall(function()
-                            -- on it and clicking again every try (as DogeHub does every frame): one click right after
-                            -- the teleport can land before the server has u there
-                            for try = 1, 12 do
-                                if sh.Parent then
-                                    tpTo(sh.CFrame)
-                                    local cd = sh:FindFirstChildWhichIsA("ClickDetector")
-                                    if cd and fireclickdetector then pcall(fireclickdetector, cd) end
-                                    if try == 1 then combat("mouse1", true) end
-                                end
-                                if
-                                    not hub.Running
-                                    or not (hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper)
-                                    or inMission()
-                                then
-                                    return
-                                end
+                            -- as DogeHub: on it and clicking every frame until it is gone (taken, by u or anyone) or
+                            -- yours; one click right after the teleport can land before the server has u there
+                            local first = true
+                            while
+                                hub.Running
+                                and (hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper)
+                                and not inMission()
+                                and v.Parent
+                                and sh.Parent
+                                and sh.Position.Y > -1000
+                                and sh.Position.Y < 2000
+                            do
                                 if hasScroll(v.Name) then
                                     ignored[v] = true
                                     notify("Scroll snipe", v.Name .. " collected", "scroll", "success")
-                                    if hub.ScrollSnipe.Spawn then toSpawn() end
-                                    return
+                                    break
                                 end
-                                task.wait(0.15)
+                                tpTo(sh.CFrame)
+                                local cd = sh:FindFirstChildWhichIsA("ClickDetector")
+                                if cd and fireclickdetector then pcall(fireclickdetector, cd) end
+                                if first then combat("mouse1", true) end
+                                first = false
+                                task.wait()
                             end
-                            retryAfter[v] = os.clock() + 3
+                            if hasScroll(v.Name) then ignored[v] = true end
                             local still = hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper
                             if hub.Running and still and hub.ScrollSnipe.Spawn and not inMission() then toSpawn() end
                         end)
