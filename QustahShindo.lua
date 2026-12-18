@@ -6020,6 +6020,8 @@ do
         Hops = 0,
         Last = "",
         Skip = {},
+        Travel = 60, -- seconds a teleport takes here (an average of the last ones)
+        LeftAt = 0, -- os.time() of the last teleport, to time it once the hub is open again
     }
     sniper.run = { arrived = os.clock(), leftAt = -math.huge, grabbed = false, was = {} }
     sniper.loading = true -- until the saved state is put back (a settings profile may flip the flags first)
@@ -6033,6 +6035,11 @@ do
         local c = sniper.cfg
         c.Lead = math.clamp(math.floor(c.Lead), 1, 10)
         c.MaxServers = math.clamp(math.floor(c.MaxServers), 1, 15)
+        c.Travel = math.clamp(c.Travel, 10, 300)
+        -- timed: from the teleport to the hub open again (only a sane one, ten minutes or less)
+        local took = c.LeftAt > 0 and os.time() - c.LeftAt
+        if took and took >= 5 and took <= 600 then c.Travel = math.floor(c.Travel * 0.6 + took * 0.4 + 0.5) end
+        c.LeftAt = 0
         local skip = {}
         for code, v in pairs(c.Skip) do
             if type(code) == "string" and v == true then skip[code] = true end
@@ -6133,7 +6140,13 @@ do
         sniper.status:Set(text)
         local c = sniper.cfg
         sniper.session:Set(
-            c.Got .. " got · " .. c.Hops .. " servers" .. (c.Last ~= "" and (" · last: " .. c.Last) or "")
+            c.Got
+                .. " got · "
+                .. c.Hops
+                .. " servers · tp ~"
+                .. c.Travel
+                .. " s"
+                .. (c.Last ~= "" and (" · last: " .. c.Last) or "")
         )
     end
     function sniper.find(code) -- the scroll in this server
@@ -6141,6 +6154,14 @@ do
             local model = folder:FindFirstChild(code)
             if model and model:IsA("Model") and model:FindFirstChild("sh") then return model end
         end
+    end
+    -- minutes a scroll must still stay for a teleport there to make sense: the teleport (as timed) and 30 s to grab
+    function sniper.needs()
+        return (sniper.cfg.Travel + 30) / 60
+    end
+    -- minutes until a scroll is gone (out now or coming)
+    function sniper.endsIn(e)
+        return e.left or ((e.wait or 0) + lifeOf(e.at))
     end
     -- a scroll the sniper goes for at all (its map's place id), whenever it comes
     function sniper.wanted(e)
@@ -6178,7 +6199,7 @@ do
             if id then any = true end
             if id and not skip[e.code] then
                 if e.left and id == game.PlaceId and sniper.find(e.code) then return e, id, true end
-                if e.wait or (e.left or 0) >= 2 then -- one about to go is not worth a teleport
+                if e.wait or (e.left or 0) >= sniper.needs() then -- one about to go is not worth a teleport
                     if not first then
                         first, firstId = e, id
                     end
@@ -6192,9 +6213,16 @@ do
         for _, e in ipairs(passed) do
             if sniper.wanted(e) then any = true end
         end
+        -- most on one map first; on a tie the one gone soonest (a 15 min one before a 25 min one)
         local best
         for _, d in ipairs(due) do
-            if not best or count[d.id] > count[best.id] then best = d end
+            if
+                not best
+                or count[d.id] > count[best.id]
+                or (count[d.id] == count[best.id] and sniper.endsIn(d.e) < sniper.endsIn(best.e))
+            then
+                best = d
+            end
         end
         if best then return best.e, best.id, true end
         return first, firstId, any
@@ -6239,7 +6267,7 @@ do
         local ok, err = hub.Maps.travel(id, true)
         if not ok then return sniper.show("Can't go: " .. err) end
         run.leftAt = os.clock()
-        c.Hops = c.Hops + 1
+        c.Hops, c.LeftAt = c.Hops + 1, os.time()
         sniper.save()
         run.leaving = (why and (why .. ", ") or "") .. "new private server on " .. name
         sniper.show(run.leaving)
@@ -6287,6 +6315,7 @@ do
         if sniper.find(e.code) then return sniper.show("Grabbing " .. name) end
         run.outSince = run.outSince or os.clock()
         if os.clock() - math.max(run.outSince, run.arrived) < 20 then return sniper.show("Looking for " .. name) end
+        if e.left < sniper.needs() then return sniper.show("Not here, no time for another server: " .. name) end
         sniper.go(id, name, "not in this server")
     end)
 end
