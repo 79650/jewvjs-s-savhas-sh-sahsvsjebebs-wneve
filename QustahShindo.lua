@@ -6074,9 +6074,10 @@ do
         end,
     })
     sniper.status = sniperTab:Info({ Title = "Status", Value = "Off" })
-    sniperTab:Divider({ Title = "Servers" })
-    sniperTab:Dropdown({
+    sniperTab:Divider({ Title = "Route" })
+    sniperTab:Segment({
         Title = "Same map next",
+        Style = "Track",
         Flag = "sn_same",
         Default = sniper.cfg.NewServer and "New server" or "Stay here",
         Items = { "New server", "Stay here" },
@@ -6084,15 +6085,7 @@ do
             setting("NewServer")(v == "New server")
         end,
     })
-    sniperTab:Slider({
-        Title = "Max servers per scroll",
-        Flag = "sn_maxservers",
-        Min = 1,
-        Max = 15,
-        Default = sniper.cfg.MaxServers,
-        Callback = setting("MaxServers"),
-    })
-    sniperTab:Slider({
+    sniperTab:Stepper({
         Title = "Leave before spawn",
         Flag = "sn_lead",
         Min = 1,
@@ -6101,6 +6094,16 @@ do
         Suffix = " min",
         Callback = setting("Lead"),
     })
+    sniperTab:Stepper({
+        Title = "Max servers per scroll",
+        Desc = "Then it leaves dat spawn",
+        Flag = "sn_maxservers",
+        Min = 1,
+        Max = 15,
+        Default = sniper.cfg.MaxServers,
+        Callback = setting("MaxServers"),
+    })
+    sniperTab:Divider({ Title = "Extras" })
     sniperTab:Toggle({
         Title = "Wait in da sky",
         Desc = "Sits far up while waiting, comes down for da spawn",
