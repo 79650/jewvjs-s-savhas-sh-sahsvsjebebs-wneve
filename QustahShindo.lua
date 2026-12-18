@@ -6156,6 +6156,26 @@ do
     function sniper.show(text)
         sniper.status:Set(text)
     end
+    -- The game is all there (checked once per server): ur character, the unlocked list (what u own) and the spawn
+    -- list, whose size has not changed for 5 s (after a teleport they come in bit by bit)
+    function sniper.ready()
+        local run = sniper.run
+        if run.ready then return true end
+        local st = statz()
+        local g = timeFolder()
+        local list = g and g:FindFirstChild("clienttell")
+        if not (st and st:FindFirstChild("unlocked") and list and rootPart() and mainGui()) then
+            run.listSize = nil
+            return false
+        end
+        local size = #list:GetChildren()
+        if size ~= run.listSize then
+            run.listSize, run.listSince = size, os.clock()
+            return false
+        end
+        run.ready = size >= 40 and os.clock() - run.listSince >= 5
+        return run.ready
+    end
     function sniper.find(code) -- the scroll in this server
         for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
             local model = folder:FindFirstChild(code)
@@ -6261,6 +6281,7 @@ do
     function sniper.go(id, name, why)
         local run, c = sniper.run, sniper.cfg
         sniper.sky(false)
+        if run.target and owned(run.target) then return sniper.show("Already got " .. name .. ", not going") end
         if os.clock() - run.leftAt < 30 then return sniper.show(run.leaving) end -- a teleport is on its way
         if why == "not in this server" then
             if c.Tries >= c.MaxServers then
@@ -6286,6 +6307,7 @@ do
             return sniper.show(run.done or "Off")
         end
         if placeType ~= "map" then return sniper.show("Join a map first") end
+        if not sniper.ready() then return sniper.show("Waiting for da game to load") end
         local e, id, any, noClock = sniper.pick()
         if noClock then return sniper.show("Waiting for da game's clock") end
         if not any then
