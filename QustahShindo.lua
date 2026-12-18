@@ -3394,6 +3394,55 @@ do
         })
 
         -- Puppet Jump and Wider dash: their on / off switch sits in the card header
+        -- Ali Baba Pro: one key sends u far up into the sky, the other drops u onto a random spawn point (both only
+        -- while its switch is on)
+        local aliBaba = { on = false, height = 50000000000 }
+        local AliBaba = moveTab:Card({ Title = "Ali Baba Pro", Icon = "send", Side = "Left" })
+        AliBaba:HeaderSwitch({
+            Flag = "ab_on",
+            Default = false,
+            Callback = function(on)
+                aliBaba.on = on
+            end,
+        })
+        local function aliBabaOn()
+            return hub.Running and aliBaba.on
+        end
+        AliBaba:Keybind({
+            Title = "Go up",
+            Desc = "Teleports u high into da sky",
+            Flag = "ab_upkey",
+            Default = Enum.KeyCode.J,
+            DependsOn = { Flag = "ab_on", Reason = "" },
+            Pressed = function()
+                if not aliBabaOn() then return end
+                local root = rootPart()
+                if root then root.CFrame = root.CFrame + Vector3.new(0, aliBaba.height, 0) end
+            end,
+        })
+        AliBaba:Keybind({
+            Title = "Back to spawn",
+            Desc = "Drops u onto a random spawn",
+            Flag = "ab_spawnkey",
+            Default = Enum.KeyCode.K,
+            DependsOn = { Flag = "ab_on", Reason = "" },
+            Pressed = function()
+                if not aliBabaOn() then return end
+                local char, root = LocalPlayer.Character, rootPart()
+                if not (char and root) then return end
+                local spawns = {}
+                for _, part in ipairs(workspace:GetDescendants()) do
+                    if part:IsA("SpawnLocation") then spawns[#spawns + 1] = part end
+                end
+                if #spawns == 0 then
+                    notify("Ali Baba Pro", "No spawn point on dis map", "triangle-alert", "warning")
+                    return
+                end
+                root.AssemblyLinearVelocity = Vector3.zero -- (clears the falling speed)
+                char:PivotTo(spawns[math.random(#spawns)].CFrame + Vector3.new(0, 5, 0))
+            end,
+        })
+
         local Puppet = moveTab:Card({ Title = "Puppet jump", Icon = "rabbit", Side = "Right" })
         Puppet:HeaderSwitch({ Flag = "mv_puppet", Default = false, Callback = moveToggle("puppet") })
         Puppet:Slider({
