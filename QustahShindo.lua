@@ -9196,8 +9196,9 @@ do
     local fixes = {}
     -- (transient: what it hides goes away by itself, so the list holds it weakly and lets the game's own removal free
     -- it; a long session of clone spam would otherwise keep every clone in memory)
-    local transientFixes = { satoriFix = true, hideEffects = true }
-    local fixOptions = { keepNear = false }
+    local transientFixes = { satoriFix = true, hideEffects = true, modeAuraFix = true }
+    local fixOptions = { keepNear = false, auraMine = false }
+    local susanooRate = 100
     local function fixState(name)
         local state = fixes[name]
         if not state then
@@ -9450,6 +9451,68 @@ do
             watch(state.links, "Susanoo fix", workspace.ChildAdded, function(object)
                 if object.Name == "npc" then bind(object) end
             end)
+            -- players' full susanoos (fullsusanoo / fullsusanoox models: Raion, Satori, Sengoku, Kenichi, gaiden...)
+            -- carry two emitters at 999 particles a second (fhead, ftorso): capped at susanooRate, put back when off
+            local capped = setmetatable({}, { __mode = "k" })
+            local function inSusanoo(object)
+                local node = object.Parent
+                for _ = 1, 8 do
+                    if not node or node == workspace then return false end
+                    if node.Name:sub(1, 11) == "fullsusanoo" then return true end
+                    node = node.Parent
+                end
+                return false
+            end
+            local function cap(object)
+                if object:IsA("ParticleEmitter") and object.Rate > susanooRate and inSusanoo(object) then
+                    capped[object] = object.Rate
+                    object.Rate = susanooRate
+                end
+            end
+            watch(state.links, "Susanoo fix", workspace.DescendantAdded, function(object)
+                pcall(cap, object)
+            end)
+            sliced(workspace:GetDescendants(), cap, alive)
+            state.restore = function()
+                for object, rate in pairs(capped) do
+                    pcall(function()
+                        object.Rate = rate
+                    end)
+                end
+            end
+        end,
+        -- Mode aura fix: a mode puts its aura on the character (the mode's "gates" model: bodyeffect, kgeffect) for
+        -- as long as it lasts, on every player in it: Gates 1100 particles a second and 24 beams, Seven Heaven
+        -- 1000, Kenichi 900, the tailed beasts 470-750, Curse Mark 700... Emitters on player characters run at a
+        -- quarter of their rate, beams and lights are switched off; ur own only with "Include my aura"
+        modeAuraFix = function(state, alive)
+            local includeMine = fixOptions.auraMine
+            local function ownerOf(object)
+                local node = object
+                while node and node.Parent and node.Parent ~= workspace do
+                    node = node.Parent
+                end
+                return node and node:IsA("Model") and Players:GetPlayerFromCharacter(node) or nil
+            end
+            local function check(object)
+                local emitter = object:IsA("ParticleEmitter")
+                if not (emitter or object:IsA("Beam") or object:IsA("Light")) then return end
+                local owner = ownerOf(object)
+                if not owner or (owner == LocalPlayer and not includeMine) then return end
+                if emitter then
+                    state.props[object] = { property = "Rate", value = object.Rate }
+                    object.Rate = object.Rate / 4
+                else
+                    state.props[object] = { property = "Enabled", value = object.Enabled }
+                    object.Enabled = false
+                end
+            end
+            watch(state.links, "Mode aura fix", workspace.DescendantAdded, function(object)
+                pcall(check, object)
+            end)
+            for _, player in ipairs(Players:GetPlayers()) do
+                if player.Character then sliced(player.Character:GetDescendants(), check, alive) end
+            end
         end,
         satoriFix = function(state, alive)
             local function check(object)
@@ -9600,35 +9663,53 @@ do
         })
     end
     local fixCard = GraphicsPage:Card({ Title = "FPS drop fixes", Icon = "fan", Side = "Right" })
+    -- (each fix's own option sits right under it, shown while the fix is on)
+    local fixExtras = {
+        modeAuraFix = {
+            Title = "Include my aura",
+            Desc = "Ur own mode aura too",
+            Flag = "fx_auramine",
+            Callback = function(on)
+                fixOptions.auraMine = on
+                if fixes.modeAuraFix then setFix("modeAuraFix", true) end
+            end,
+        },
+        hideEffects = {
+            Title = "Keep effects near me",
+            Desc = "Shows what starts within 25 studs",
+            Flag = "fx_hidenear",
+            Callback = function(on)
+                fixOptions.keepNear = on
+                if fixes.hideEffects then setFix("hideEffects", true) end
+            end,
+        },
+    }
     for _, item in ipairs({
-        { "susanooFix", "Susanoo FPS fix", "Less lag from full susanoo npcs" },
+        { "susanooFix", "Susanoo FPS fix", "Full susanoos: npcs nd players" },
+        { "modeAuraFix", "Mode aura fix", "Lighter mode auras on players" },
         { "lightningFix", "Lightning bolt fix", "Shock Cloak, thor nd lightning jutsus" },
         { "satoriFix", "Clone FPS fix", "Character clones: satori, genjutsus, clone jutsus" },
         { "hideEffects", "Hide effect parts", "Jutsu nd combo effects, others' too" },
         { "disableClouds", "Disable clouds", "Clouds nd sky" },
         { "disableParticles", "Disable particles", "Dust nd black flames" },
     }) do
+        local flag = "fx_" .. item[1]:lower()
         fixCard:Toggle({
             Title = item[2],
             Desc = item[3],
-            Flag = "fx_" .. item[1]:lower(),
+            Flag = flag,
             Default = false,
             Callback = function(on)
                 setFix(item[1], on)
             end,
         })
+        local extra = fixExtras[item[1]]
+        if extra then
+            extra.Default = false
+            extra.DependsOn = { Flag = flag, Mode = "Hide", Reason = "" }
+            fixCard:Toggle(extra)
+        end
     end
-    fixCard:Toggle({
-        Title = "Keep effects near me",
-        Desc = "Shows what starts within 25 studs",
-        Flag = "fx_hidenear",
-        Default = false,
-        DependsOn = { Flag = "fx_hideeffects", Mode = "Hide", Reason = "" },
-        Callback = function(on)
-            fixOptions.keepNear = on
-            if fixes.hideEffects then setFix("hideEffects", true) end
-        end,
-    })
     pages.buildCamera(playerPage) -- Camera (FOV, unlock zoom, FPS cap) on Player › General, under Misc
 
     ----- Outfit -----
