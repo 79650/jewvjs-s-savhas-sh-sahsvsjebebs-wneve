@@ -9916,6 +9916,43 @@ do
     )
 end
 
+----- Gift codes -----
+-- Entered once the hub opens, each only if statz.twitter (the codes u already used) does not have it yet. The game's
+-- code box (Main.Customization.Codes) sends what is typed as startevent "addtwitter".
+do
+    local giftCodes = {
+        { "RELLGIFTbag!", "Bloodline Bag" },
+        { "RELLGIFTsc!", "Server Creator" },
+    }
+    task.spawn(function()
+        local st = statz()
+        while hub.Running and not st do
+            task.wait(0.5)
+            st = statz()
+        end
+        -- (a new account may not have the folder yet: then the codes are entered anyway)
+        for _ = 1, 20 do
+            if not hub.Running or st:FindFirstChild("twitter") then break end
+            task.wait(0.5)
+        end
+        if not hub.Running then return end
+        local used = st:FindFirstChild("twitter")
+        for _, item in ipairs(giftCodes) do
+            local code = item[1]
+            local bare = code:gsub("%p", "")
+            local done = false
+            for _, name in ipairs({ code, code:lower(), bare, bare:lower() }) do
+                if used and used:FindFirstChild(name) then done = true end
+            end
+            if not done then
+                fire("addtwitter", code)
+                notify("Codes", "Entered " .. code .. " (" .. item[2] .. ")", "gift")
+                task.wait(1)
+            end
+        end
+    end)
+end
+
 Window:SettingsTab({ Simple = true, Dock = true }) -- (Dock: Right / Bottom / Sidebar; its icon only in the dock)
 Window.Config:LoadAutoLoad()
 for index, fn in ipairs(hub.AfterAutoLoad or {}) do
