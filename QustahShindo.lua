@@ -5344,6 +5344,7 @@ do
             or u:FindFirstChild(code .. "scroll") ~= nil
             or (base ~= code and (u:FindFirstChild(base) ~= nil or u:FindFirstChild(base .. "scroll") ~= nil))
     end
+    hub.ScrollOwned = owned -- (the snipe loop asks it too, so it never goes for one u have)
     -- the entry with the display name: a direct child of alljutsu, else one nested deeper (weapons and kenjutsu
     -- styles sit in sub-folders), for the code or else the move it stands for; the deep lookup is indexed once and
     -- redone only for a name it did not have
@@ -5618,7 +5619,7 @@ do
                 Title = "Join",
                 Callback = joinRow,
                 Show = function(row)
-                    return row.PlaceId ~= nil
+                    return row.PlaceId ~= nil and not row.Owned
                 end,
             },
         },
@@ -5952,6 +5953,7 @@ do
                 Info = requirementsOf(e.code),
                 Code = e.code,
                 PlaceId = hub.Maps and hub.Maps.ids[e.place],
+                Owned = e.owned,
             }
         end))
         passedList:SetItems(rows(passed, function(e)
@@ -6079,8 +6081,16 @@ do
     function sniper.show(text)
         sniper.status:Set(text)
     end
-    -- the next scroll to go after (and its map's place id)
+    function sniper.find(code) -- the scroll in this server
+        for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
+            local model = folder:FindFirstChild(code)
+            if model and model:IsA("Model") and model:FindFirstChild("sh") then return model end
+        end
+    end
+    -- the next scroll to go after (and its map's place id): one that is out in this server first (two can be out at
+    -- once; it is grabbed before leaving), else the first of the list (out now, then the soonest)
     function sniper.pick()
+        local first, firstId
         for _, e in ipairs((readScrolls())) do
             local id = hub.Maps and hub.Maps.ids[e.place]
             if
@@ -6090,26 +6100,24 @@ do
                 and id
                 and hub.Maps.canEnter(id)
                 and (id ~= hub.Maps.ids["Dawn Hideout"] or sniper.cfg.Dawn)
-                and (e.wait or (e.left or 0) >= 2) -- one about to go is not worth a teleport
             then
-                return e, id
+                if e.left and id == game.PlaceId and sniper.find(e.code) then return e, id end
+                if not first and (e.wait or e.left >= 2) then -- one about to go is not worth a teleport
+                    first, firstId = e, id
+                end
             end
         end
-    end
-    function sniper.find(code) -- the scroll in this server
-        for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
-            local model = folder:FindFirstChild(code)
-            if model and model:IsA("Model") and model:FindFirstChild("sh") then return model end
-        end
+        return first, firstId
     end
     function sniper.go(id, name, why)
         local run = sniper.run
-        if os.clock() - run.leftAt < 30 then return end -- a teleport is on its way
+        if os.clock() - run.leftAt < 30 then return sniper.show(run.leaving) end -- a teleport is on its way
         local private = sniper.cfg.Private and hub.Maps.hasPass()
         local ok, err = hub.Maps.travel(id, private)
         if not ok then return sniper.show("Can't go: " .. err) end
         run.leftAt = os.clock()
-        sniper.show((why and (why .. ", ") or "") .. "going to " .. name .. (private and " (private)" or ""))
+        run.leaving = (why and (why .. ", ") or "") .. "going to " .. name .. (private and " (private)" or "")
+        sniper.show(run.leaving)
     end
     loop("Scroll sniper", 2, function()
         local run = sniper.run
@@ -7262,7 +7270,8 @@ do
     end
     local ignored = setmetatable({}, { __mode = "k" })
     local retryAfter = setmetatable({}, { __mode = "k" })
-    local function hasScroll(name)
+    local function hasScroll(name) -- (the Scrolls page's check when it is there: it knows unlock / BOSSDROP names)
+        if hub.ScrollOwned then return hub.ScrollOwned(name) end
         local s = statz()
         local u = s and s:FindFirstChild("unlocked")
         return u and (u:FindFirstChild(name) or u:FindFirstChild(name .. "scroll"))
