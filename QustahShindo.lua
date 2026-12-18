@@ -3946,7 +3946,7 @@ do
 
     -- The RPG maps as the spawn list names them, with their place ids (the game's Arena menu:
     -- Main.ingame.Menu.ArenaTab.List.<name>.place) and the level each asks for (the menu checks Tempest and Shindai
-    -- Valley; Dawn Hideout also needs the Dawn Membership pass). Shared with the Scrolls page.
+    -- Valley; Dawn Hideout also needs the Dawn Membership pass). Used by the Scrolls page.
     hub.Maps = {
         order = {
             "Ember",
@@ -4013,45 +4013,6 @@ do
         fire(private and "createprivateserver" or "rpgteleport", placeId)
         return true
     end
-
-    -- Private servers: open a new one of a map, join a friend's by its code, ur own code to share
-    local psCard = Server:Card({ Title = "Private server", Icon = "key", Desc = "Needs da Server Creator pass" })
-    local psMap = psCard:Dropdown({
-        Title = "Map",
-        Flag = "ps_map",
-        Default = "Ember",
-        Items = hub.Maps.order,
-    })
-    psCard:Button({
-        Title = "Open private server",
-        Hold = 0.75,
-        Callback = function()
-            local ok, why = hub.Maps.travel(hub.Maps.ids[psMap:Get()] or hub.Maps.ids.Ember, true)
-            notify("Private server", ok and "Opening..." or why, "key", not ok and "warning" or nil)
-        end,
-    })
-    psCard:ActionInput({
-        Placeholder = "Friend's code",
-        Button = "Join",
-        Validate = function(text)
-            if text == "" then return nil end
-            return #text >= 4, #text >= 4 and "Looks valid" or "Code is too short"
-        end,
-        Callback = function(code)
-            queueHub()
-            fire("teleporttoprivate", code)
-        end,
-    })
-    local function myCode()
-        local s = statz()
-        local v = s and s:FindFirstChild("ps") and s.ps:FindFirstChild("mycode")
-        local code = v and tostring(v.Value) or ""
-        return code ~= "" and code or "None"
-    end
-    local myCodeRow = psCard:Info({ Title = "My code", Value = myCode(), Copy = myCode })
-    cardLoop("Private server", psCard, 5, function()
-        myCodeRow:Set(myCode())
-    end)
 
     ----- Settings + startup -----
     Window:SetModule(
