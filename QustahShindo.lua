@@ -29,12 +29,21 @@ local function fetch(url)
     return nil, table.concat(problems, "; ")
 end
 -- the code queued for teleports: always the latest hub, from the same two sources
+-- (with the Luarmor key when there is one: it reads the global script_key, which is gone in the next place; it stays
+-- on this PC, inside the executor's teleport queue)
+local luarmorKey = script_key or env.script_key
 local function reloadSource()
-    return (
+    local code = (
         'local function get(url) local ok, text = pcall(function() return game:HttpGet(url .. "?t=" .. os.time(), true) end) '
         .. 'if ok and type(text) == "string" and #text > 0 then return text end end\n'
         .. "loadstring(get(%q) or get(%q))()"
     ):format(rawLink, mirrorOf(rawLink))
+    if type(luarmorKey) == "string" and luarmorKey ~= "" then
+        code = ("script_key = %q\nlocal env = (getgenv and getgenv()) or _G env.script_key = script_key\n"):format(
+            luarmorKey
+        ) .. code
+    end
+    return code
 end
 
 if game.GameId ~= 1511883870 then -- Shindo Life only
