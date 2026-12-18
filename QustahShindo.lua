@@ -6286,23 +6286,30 @@ do
         sniper.run.grabbed = true
         notify("Scroll sniper", nameOf(code) .. " got", "scroll-text", "success")
     end
-    -- Wait in da sky: up (as Panic TP) while a spawn is a while away, back where it was just before it
+    -- Wait in da sky: 1000 studs up, held there (anchored), while a spawn is a while away; back where it was just
+    -- before it (and before any grab: the snipe loop calls hub.SkyDown)
     function sniper.sky(up)
         local root = rootPart()
         if not root then return end
         local run = sniper.run
         if up and sniper.cfg.Sky and not hub.ScrollBusy and not hub.FarmBusy then
-            if root.Position.Y < 1000000000 then -- (again after a grab took it down)
+            if not (run.ground and root.Anchored) then -- (again after something took it down)
                 run.ground = root.CFrame
-                root.CFrame = root.CFrame + Vector3.new(0, 50000000000, 0)
+                root.CFrame = root.CFrame + Vector3.new(0, 1000, 0)
                 root.AssemblyLinearVelocity = Vector3.zero
+                root.Anchored = true
             end
         elseif run.ground then
+            root.Anchored = false
             root.CFrame = run.ground
             root.AssemblyLinearVelocity = Vector3.zero
             run.ground = nil
         end
     end
+    function hub.SkyDown()
+        sniper.sky(false)
+    end
+    hub.Cleanup[#hub.Cleanup + 1] = hub.SkyDown
     function sniper.go(id, name, why)
         local run, c = sniper.run, sniper.cfg
         sniper.sky(false)
@@ -7522,6 +7529,7 @@ do
                     if hasScroll(v.Name) then
                         ignored[v] = true
                     else
+                        if hub.SkyDown then hub.SkyDown() end
                         hub.ScrollBusy = true
                         local ok, err = pcall(function()
                             -- as DogeHub: on it and clicking every frame until it is gone (taken, by u or anyone) or
