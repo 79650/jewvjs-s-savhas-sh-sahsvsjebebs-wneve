@@ -5391,11 +5391,19 @@ do
     end
     -- (two moves can share a name: demondeath and demondeathhalloween2 are both "Reaper Spirit", owned apart; the
     -- Halloween one gets it said)
+    -- a weapon's name: ReplicatedStorage.saber.powers.<code>.REALNAME (or realname), as the game's Weapons menu reads it
+    local function weaponName(code)
+        local saber = ReplicatedStorage:FindFirstChild("saber")
+        local powers = saber and saber:FindFirstChild("powers")
+        local entry = powers and powers:FindFirstChild(code)
+        local lower = entry and entry:FindFirstChild("realname")
+        return realName(entry) or (lower and type(lower.Value) == "string" and lower.Value ~= "" and lower.Value) or nil
+    end
     local function nameOf(code)
         local aj = ReplicatedStorage:FindFirstChild("alljutsu")
-        if not aj then return code end
         local base = baseCode(code)
-        local name = realName(entryOf(aj, code) or (base ~= code and entryOf(aj, base)) or nil) or code
+        local name = aj and realName(entryOf(aj, code) or (base ~= code and entryOf(aj, base)) or nil)
+        name = name or weaponName(code) or (base ~= code and weaponName(base)) or code
         if name ~= code and code:lower():find("halloween") and not name:lower():find("halloween") then
             name = name .. " (Halloween)"
         end
