@@ -6086,7 +6086,7 @@ do
                 c.Tries, c.Target, c.Skip = 0, "", {}
             end
             setting("On")(v)
-            if v then sniper.run.done = false end
+            if v then sniper.run.done = nil end
             hub.ScrollSnipe.Sniper = v
             if v then queueHub() end
         end,
@@ -6170,19 +6170,17 @@ do
     function sniper.endsIn(e)
         return e.left or ((e.wait or 0) + lifeOf(e.at))
     end
-    -- a scroll the sniper goes for at all (its map's place id), whenever it comes
+    -- a scroll the sniper goes for at all (its map's place id), whenever it comes; else nil and why not
     function sniper.wanted(e)
         local id = hub.Maps and hub.Maps.ids[e.place]
-        if
-            not e.owned
-            and not sniper.boss[e.code]
-            and passes(e)
-            and id
-            and hub.Maps.canEnter(id)
-            and (id ~= hub.Maps.ids["Dawn Hideout"] or sniper.cfg.Dawn)
-        then
-            return id
+        if e.owned then return nil, "owned" end
+        if sniper.boss[e.code] then return nil, "boss" end
+        if not passes(e) then return nil, "filtered" end
+        if not id then return nil, "unknown map" end
+        if not hub.Maps.canEnter(id) or (id == hub.Maps.ids["Dawn Hideout"] and not sniper.cfg.Dawn) then
+            return nil, "locked map"
         end
+        return id
     end
     -- the next scroll to go after (and its map's place id). One out in this server comes first (two can be out at
     -- once; it is grabbed before leaving). Of the ones out now or due within Leave before spawn, the map with the
@@ -6194,12 +6192,17 @@ do
         local skip, was = sniper.cfg.Skip, sniper.run.was
         local first, firstId, any
         local due, count = {}, {}
+        local why = { total = 0 } -- why the others are left out (the reason when none is left)
         for _, list in ipairs({ timed, passed }) do
             for _, e in ipairs(list) do
                 if was[e.code] == false and e.owned then sniper.got(e.code) end
                 was[e.code] = e.owned
+                local _, reason = sniper.wanted(e)
+                why.total = why.total + 1
+                if reason then why[reason] = (why[reason] or 0) + 1 end
             end
         end
+        sniper.run.why = why
         for _, e in ipairs(timed) do
             if skip[e.code] and not e.left then skip[e.code] = nil end -- its spawn is over: may be tried next time
             local id = sniper.wanted(e)
@@ -6280,18 +6283,29 @@ do
         local run, c = sniper.run, sniper.cfg
         if not c.On then
             sniper.sky(false)
-            return sniper.show(run.done and "Done: all got" or "Off")
+            return sniper.show(run.done or "Off")
         end
         if placeType ~= "map" then return sniper.show("Join a map first") end
         local e, id, any, noClock = sniper.pick()
         if noClock then return sniper.show("Waiting for da game's clock") end
         if not any then
+            -- only once the list is surely all there (right after a teleport it fills in bit by bit) and stays so
+            local why = run.why or { total = 0 }
+            local parts = {}
+            for _, reason in ipairs({ "owned", "boss", "filtered", "locked map", "unknown map" }) do
+                if why[reason] then parts[#parts + 1] = why[reason] .. " " .. reason end
+            end
+            local text = "None left of " .. why.total .. (#parts > 0 and (": " .. table.concat(parts, ", ")) or "")
+            if why.total < 40 or os.clock() - run.arrived < 60 then return sniper.show("Reading da scroll list...") end
+            run.noneSince = run.noneSince or os.clock()
+            if os.clock() - run.noneSince < 30 then return sniper.show(text) end
             sniper.sky(false)
-            run.done = true
+            run.done = text
             Window:SetFlag("sn_on", false)
-            notify("Scroll sniper", "All scrolls got (or filtered), sniper off", "scroll-text", "success")
-            return sniper.show("Done: all got")
+            notify("Scroll sniper", text .. ", sniper off", "scroll-text", "success")
+            return sniper.show(text)
         end
+        run.noneSince = nil
         if not e then
             sniper.sky(true)
             return sniper.show("Nothing due, waiting for da next round")
