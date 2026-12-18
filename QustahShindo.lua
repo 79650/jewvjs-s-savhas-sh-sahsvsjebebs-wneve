@@ -5363,11 +5363,17 @@ do
         end
         return deep[name] or nil
     end
+    -- (two moves can share a name: demondeath and demondeathhalloween2 are both "Reaper Spirit", owned apart; the
+    -- Halloween one gets it said)
     local function nameOf(code)
         local aj = ReplicatedStorage:FindFirstChild("alljutsu")
         if not aj then return code end
         local base = baseCode(code)
-        return realName(entryOf(aj, code) or (base ~= code and entryOf(aj, base)) or nil) or code
+        local name = realName(entryOf(aj, code) or (base ~= code and entryOf(aj, base)) or nil) or code
+        if name ~= code and code:lower():find("halloween") and not name:lower():find("halloween") then
+            name = name .. " (Halloween)"
+        end
+        return name
     end
     -- the menu's sections ([Taijutsu-Arts], [Summoning]...): each button belongs to the header above it, by the menu's
     -- order (LayoutOrder under a layout, else the position); worked out again when the menu's children change
