@@ -9836,18 +9836,27 @@ do
             end,
         },
     }
+    -- Player fixes: what other characters bring (susanoos, auras, bolts, clones, outfits); Effect fixes: jutsu effects
+    -- nd the map
+    local fixTabs = fixCard:Tabs({ "Player fixes", "Effect fixes" })
     for _, item in ipairs({
-        { "susanooFix", "Susanoo FPS fix", "Full susanoos: npcs nd players" },
-        { "modeAuraFix", "Mode aura fix", "Lighter mode auras on players" },
-        { "lightningFix", "Lightning bolt fix", "Shock Cloak, thor nd lightning jutsus" },
-        { "satoriFix", "Clone FPS fix", "Character clones: satori, genjutsus, clone jutsus" },
-        { "outfitFix", "Outfit rebuild fix", "Others' mode changes: outfit rebuilt once, far ppl later" },
-        { "hideEffects", "Hide effect parts", "Jutsu nd combo effects, others' too" },
-        { "disableClouds", "Disable clouds", "Clouds nd sky" },
-        { "disableParticles", "Disable particles", "Dust nd black flames" },
+        { "Player fixes", "susanooFix", "Susanoo FPS fix", "Full susanoos: npcs nd players" },
+        { "Player fixes", "modeAuraFix", "Mode aura fix", "Lighter mode auras on players" },
+        { "Player fixes", "lightningFix", "Lightning bolt fix", "Shock Cloak, thor nd lightning jutsus" },
+        { "Player fixes", "satoriFix", "Clone FPS fix", "Character clones: satori, genjutsus, clone jutsus" },
+        {
+            "Player fixes",
+            "outfitFix",
+            "Outfit rebuild fix",
+            "Others' mode changes: outfit rebuilt once, far ppl later",
+        },
+        { "Effect fixes", "hideEffects", "Hide effect parts", "Jutsu nd combo effects, others' too" },
+        { "Effect fixes", "disableClouds", "Disable clouds", "Clouds nd sky" },
+        { "Effect fixes", "disableParticles", "Disable particles", "Dust nd black flames" },
     }) do
+        local tab = fixTabs[table.remove(item, 1)]
         local flag = "fx_" .. item[1]:lower()
-        fixCard:Toggle({
+        tab:Toggle({
             Title = item[2],
             Desc = item[3],
             Flag = flag,
@@ -9860,7 +9869,7 @@ do
         if extra then
             extra.Default = false
             extra.DependsOn = { Flag = flag, Mode = "Hide", Reason = "" }
-            fixCard:Toggle(extra)
+            tab:Toggle(extra)
         end
     end
     pages.buildCamera(playerPage) -- Camera (FOV, unlock zoom, FPS cap) on Player › General, under Misc
