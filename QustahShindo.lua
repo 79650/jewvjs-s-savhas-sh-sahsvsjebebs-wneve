@@ -5994,19 +5994,43 @@ do
     -- Sniper: goes after the next timed scroll u don't have (the filters in Settings apply) on its own. It skips the
     -- boss scrolls and the maps ur level (or the Dawn pass) doesn't open, leaves for the scroll's map a few minutes
     -- before it spawns (a new private server of it, or a normal one) and grabs it with the snipe loop. Each server
-    -- rolls its own spawns: no scroll there once it is out -> another server of that map while there is time. After a
-    -- grab, a next one on the same map is waited for here or in a new server (Same map). The hub opens again after
-    -- each teleport; the settings are kept in a file so it goes on there.
+    -- rolls its own spawns: no scroll there once it is out -> another server of that map while there is time, up to
+    -- Max servers, then that one is left for this spawn. When several are due at once, the map with the most of them
+    -- comes first. After a grab, a next one on the same map is waited for here or in a new server (Same map). While
+    -- waiting it can sit far up in the sky (as Panic TP) and comes down just before the spawn. The hub opens again
+    -- after each teleport; the settings and the session (tries, skipped, got) are kept in a file so it goes on there.
     sniper.file = "QustahShindo/sniper.json"
-    sniper.cfg = { On = false, Private = true, NewServer = true, Lead = 3, Dawn = false }
+    sniper.cfg = {
+        On = false,
+        Private = true,
+        NewServer = true,
+        Lead = 3,
+        Dawn = false,
+        MaxServers = 5,
+        Sky = true,
+        Target = "",
+        Tries = 0,
+        Got = 0,
+        Hops = 0,
+        Last = "",
+        Skip = {},
+    }
     sniper.run = { arrived = os.clock(), leftAt = -math.huge, grabbed = false }
     pcall(function()
         if not (isfile and isfile(sniper.file)) then return end
         local data = HttpService:JSONDecode(readfile(sniper.file))
+        if type(data) ~= "table" then return end
         for k, default in pairs(sniper.cfg) do
-            if type(data) == "table" and type(data[k]) == type(default) then sniper.cfg[k] = data[k] end
+            if type(data[k]) == type(default) then sniper.cfg[k] = data[k] end
         end
-        sniper.cfg.Lead = math.clamp(math.floor(sniper.cfg.Lead), 1, 10)
+        local c = sniper.cfg
+        c.Lead = math.clamp(math.floor(c.Lead), 1, 10)
+        c.MaxServers = math.clamp(math.floor(c.MaxServers), 1, 15)
+        local skip = {}
+        for code, v in pairs(c.Skip) do
+            if type(code) == "string" and v == true then skip[code] = true end
+        end
+        c.Skip = skip
     end)
     function sniper.save()
         pcall(function()
@@ -6027,12 +6051,17 @@ do
         Flag = "sn_on",
         Default = sniper.cfg.On,
         Callback = function(v)
+            local c = sniper.cfg
+            if v and not c.On then -- a new session (not the one restored after a teleport)
+                c.Got, c.Hops, c.Last, c.Tries, c.Target, c.Skip = 0, 0, "", 0, "", {}
+            end
             setting("On")(v)
             hub.ScrollSnipe.Sniper = v
             if v then queueHub() end
         end,
     })
     sniper.status = sniperTab:Info({ Title = "Status", Value = "Off" })
+    sniper.session = sniperTab:Info({ Title = "Session", Value = "" })
     sniperTab:Divider({ Title = "Servers" })
     sniperTab:Dropdown({
         Title = "Server",
@@ -6053,6 +6082,14 @@ do
         end,
     })
     sniperTab:Slider({
+        Title = "Max servers per scroll",
+        Flag = "sn_maxservers",
+        Min = 1,
+        Max = 15,
+        Default = sniper.cfg.MaxServers,
+        Callback = setting("MaxServers"),
+    })
+    sniperTab:Slider({
         Title = "Leave before spawn",
         Flag = "sn_lead",
         Min = 1,
@@ -6060,6 +6097,13 @@ do
         Default = sniper.cfg.Lead,
         Suffix = " min",
         Callback = setting("Lead"),
+    })
+    sniperTab:Toggle({
+        Title = "Wait in da sky",
+        Desc = "Sits far up while waiting, comes down for da spawn",
+        Flag = "sn_sky",
+        Default = sniper.cfg.Sky,
+        Callback = setting("Sky"),
     })
     sniperTab:Toggle({
         Title = "Dawn Hideout access",
@@ -6074,12 +6118,18 @@ do
         Window:SetFlag("sn_on", c.On)
         Window:SetFlag("sn_server", c.Private and "Private server" or "Normal server")
         Window:SetFlag("sn_same", c.NewServer and "New server" or "Stay here")
+        Window:SetFlag("sn_maxservers", c.MaxServers)
         Window:SetFlag("sn_lead", c.Lead)
+        Window:SetFlag("sn_sky", c.Sky)
         Window:SetFlag("sn_dawn", c.Dawn)
     end
 
     function sniper.show(text)
         sniper.status:Set(text)
+        local c = sniper.cfg
+        sniper.session:Set(
+            c.Got .. " got · " .. c.Hops .. " servers" .. (c.Last ~= "" and (" · last: " .. c.Last) or "")
+        )
     end
     function sniper.find(code) -- the scroll in this server
         for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
@@ -6087,63 +6137,144 @@ do
             if model and model:IsA("Model") and model:FindFirstChild("sh") then return model end
         end
     end
-    -- the next scroll to go after (and its map's place id): one that is out in this server first (two can be out at
-    -- once; it is grabbed before leaving), else the first of the list (out now, then the soonest)
+    -- a scroll the sniper goes for at all (its map's place id), whenever it comes
+    function sniper.wanted(e)
+        local id = hub.Maps and hub.Maps.ids[e.place]
+        if
+            not e.owned
+            and not sniper.boss[e.code]
+            and passes(e)
+            and id
+            and hub.Maps.canEnter(id)
+            and (id ~= hub.Maps.ids["Dawn Hideout"] or sniper.cfg.Dawn)
+        then
+            return id
+        end
+    end
+    -- the next scroll to go after (and its map's place id). One out in this server comes first (two can be out at
+    -- once; it is grabbed before leaving). Of the ones out now or due within Leave before spawn, the map with the
+    -- most of them wins (the first of the list on it); else the first of the list (out now, then the soonest).
+    -- Also says whether any wanted one is left at all, this round or the next.
     function sniper.pick()
-        local first, firstId
-        for _, e in ipairs((readScrolls())) do
-            local id = hub.Maps and hub.Maps.ids[e.place]
-            if
-                not e.owned
-                and not sniper.boss[e.code]
-                and passes(e)
-                and id
-                and hub.Maps.canEnter(id)
-                and (id ~= hub.Maps.ids["Dawn Hideout"] or sniper.cfg.Dawn)
-            then
-                if e.left and id == game.PlaceId and sniper.find(e.code) then return e, id end
-                if not first and (e.wait or e.left >= 2) then -- one about to go is not worth a teleport
-                    first, firstId = e, id
+        local timed, _, passed = readScrolls()
+        local skip = sniper.cfg.Skip
+        local first, firstId, any
+        local due, count = {}, {}
+        for _, e in ipairs(timed) do
+            if skip[e.code] and not e.left then skip[e.code] = nil end -- its spawn is over: may be tried next time
+            local id = sniper.wanted(e)
+            if id then any = true end
+            if id and not skip[e.code] then
+                if e.left and id == game.PlaceId and sniper.find(e.code) then return e, id, true end
+                if e.wait or e.left >= 2 then -- one about to go is not worth a teleport
+                    if not first then
+                        first, firstId = e, id
+                    end
+                    if e.left or e.wait <= sniper.cfg.Lead then
+                        due[#due + 1] = { e = e, id = id }
+                        count[id] = (count[id] or 0) + 1
+                    end
                 end
             end
         end
-        return first, firstId
+        for _, e in ipairs(passed) do
+            if sniper.wanted(e) then any = true end
+        end
+        local best
+        for _, d in ipairs(due) do
+            if not best or count[d.id] > count[best.id] then best = d end
+        end
+        if best then return best.e, best.id, true end
+        return first, firstId, any
+    end
+    -- Wait in da sky: up (as Panic TP) while a spawn is a while away, back where it was just before it
+    function sniper.sky(up)
+        local root = rootPart()
+        if not root then return end
+        local run = sniper.run
+        if up and sniper.cfg.Sky and not hub.ScrollBusy then
+            if root.Position.Y < 1000000000 then -- (again after a grab took it down)
+                run.ground = root.CFrame
+                root.CFrame = root.CFrame + Vector3.new(0, 50000000000, 0)
+                root.AssemblyLinearVelocity = Vector3.zero
+            end
+        elseif run.ground then
+            root.CFrame = run.ground
+            root.AssemblyLinearVelocity = Vector3.zero
+            run.ground = nil
+        end
     end
     function sniper.go(id, name, why)
-        local run = sniper.run
+        local run, c = sniper.run, sniper.cfg
+        sniper.sky(false)
         if os.clock() - run.leftAt < 30 then return sniper.show(run.leaving) end -- a teleport is on its way
-        local private = sniper.cfg.Private and hub.Maps.hasPass()
+        if why == "not in this server" then
+            if c.Tries >= c.MaxServers then
+                c.Skip[c.Target] = true
+                sniper.save()
+                notify("Scroll sniper", name .. ": not in " .. c.Tries .. " servers, skipped", "scroll-text", "warning")
+                return
+            end
+            c.Tries = c.Tries + 1
+        end
+        -- still here 30 s after a private one: that did not work, a normal server this time
+        local failed = run.leftAt > -math.huge and run.private
+        local private = c.Private and hub.Maps.hasPass() and not failed
         local ok, err = hub.Maps.travel(id, private)
         if not ok then return sniper.show("Can't go: " .. err) end
-        run.leftAt = os.clock()
-        run.leaving = (why and (why .. ", ") or "") .. "going to " .. name .. (private and " (private)" or "")
+        run.leftAt, run.private = os.clock(), private
+        c.Hops = c.Hops + 1
+        sniper.save()
+        run.leaving = (why and (why .. ", ") or "")
+            .. "going to "
+            .. name
+            .. (private and " (private)" or (failed and " (private failed, normal)" or ""))
         sniper.show(run.leaving)
     end
     loop("Scroll sniper", 2, function()
-        local run = sniper.run
-        if not sniper.cfg.On then return sniper.show("Off") end
+        local run, c = sniper.run, sniper.cfg
+        if not c.On then
+            sniper.sky(false)
+            return sniper.show("Off")
+        end
         if placeType ~= "map" then return sniper.show("Join a map first") end
         if run.target and owned(run.target) and not run.got then
             run.got, run.grabbed = true, true
+            c.Got, c.Last = c.Got + 1, nameOf(run.target)
+            sniper.save()
             notify("Scroll sniper", nameOf(run.target) .. " got", "scroll-text", "success")
         end
-        local e, id = sniper.pick()
-        if not e then return sniper.show("Nothing left to snipe (all got or filtered)") end
+        local e, id, any = sniper.pick()
+        if not any then
+            sniper.sky(false)
+            Window:SetFlag("sn_on", false)
+            notify("Scroll sniper", "All scrolls got (or filtered), sniper off", "scroll-text", "success")
+            return sniper.show("Done")
+        end
+        if not e then
+            sniper.sky(true)
+            return sniper.show("Nothing due, waiting for da next round")
+        end
         if run.target ~= e.code then
             run.target, run.got, run.outSince = e.code, false, nil
         end
+        if c.Target ~= e.code then
+            c.Target, c.Tries = e.code, 0
+            sniper.save()
+        end
         local name = nameOf(e.code) .. " · " .. e.place
         if game.PlaceId ~= id then
-            if e.left or e.wait <= sniper.cfg.Lead then return sniper.go(id, name) end
+            if e.left or e.wait <= c.Lead then return sniper.go(id, name) end
+            sniper.sky(true)
             return sniper.show("Next: " .. name .. " in " .. minutesText(e.wait))
         end
         if e.wait then
-            if run.grabbed and sniper.cfg.NewServer and e.wait <= sniper.cfg.Lead then
-                return sniper.go(id, name, "new server")
-            end
+            if run.grabbed and c.NewServer and e.wait <= c.Lead then return sniper.go(id, name, "new server") end
+            sniper.sky(e.wait > 0.5)
             return sniper.show("Here, " .. name .. " in " .. minutesText(e.wait))
         end
         -- out now: the snipe loop grabs it; not here a while after it came out (or after we came) -> next server
+        sniper.sky(false)
         if sniper.find(e.code) then return sniper.show("Grabbing " .. name) end
         run.outSince = run.outSince or os.clock()
         if os.clock() - math.max(run.outSince, run.arrived) < 20 then return sniper.show("Looking for " .. name) end
