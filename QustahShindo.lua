@@ -518,13 +518,10 @@ end
 Codes.active = {
     { "6Years0fSHINDOLIFE!", "150k RC + 300 spins" },
     { "ThankYouForPatience250Patch!", "10k RC + 100 spins" },
-    { "NewFREEFALLings2026!", "50k RC + 250 spins" },
     { "NewBugPatchandFixes250!", "10k RC + 100 spins" },
     { "FixUpdateIsOutEarly!", "10k RC + 100 spins" },
-    { "20NewCloaksAdded!", "10k RC + 100 spins" },
     { "FixingShindoBuggyTimes!", "10k RC + 100 spins" },
     { "TickDamageBugs!", "10k RC + 100 spins" },
-    { "LetsGOOOO40k!", "10k RC + 100 spins" },
     { "PatchUpdate249point5!", "10k RC + 100 spins" },
     { "FACEIDFIXUPD!", "15k RC + 150 spins" },
     { "2mLikesC0d3d!", "40k RC + 400 spins" },
