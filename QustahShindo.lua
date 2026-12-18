@@ -5388,17 +5388,25 @@ do
     -- styles sit in sub-folders), for the code or else the move it stands for; the deep lookup is indexed once and
     -- redone only for a name it did not have
     local deep
+    local deepWatched
     local function entryOf(aj, name)
         local inst = aj:FindFirstChild(name)
         if realName(inst) then return inst end
-        if not deep or deep[name] == nil then
+        -- (built once and again only when a name comes in: alljutsu is thousands of parts, and names it never has,
+        -- weapons, are asked every refresh)
+        if deepWatched ~= aj then
+            deepWatched, deep = aj, nil
+            hubConnect(aj.DescendantAdded, function(d)
+                if d.Name == "REALNAME" then deep = nil end
+            end)
+        end
+        if not deep then
             deep = {}
             for _, d in ipairs(aj:GetDescendants()) do
                 if d.Name == "REALNAME" and d.Parent and deep[d.Parent.Name] == nil then
                     deep[d.Parent.Name] = d.Parent
                 end
             end
-            if deep[name] == nil then deep[name] = false end
         end
         return deep[name] or nil
     end
@@ -5415,8 +5423,10 @@ do
     local function nameOf(code)
         local aj = ReplicatedStorage:FindFirstChild("alljutsu")
         local base = baseCode(code)
-        local name = aj and realName(entryOf(aj, code) or (base ~= code and entryOf(aj, base)) or nil)
-        name = name or weaponName(code) or (base ~= code and weaponName(base)) or code
+        local name = weaponName(code) -- (first: weapons are not in alljutsu)
+            or (aj and realName(entryOf(aj, code) or (base ~= code and entryOf(aj, base)) or nil))
+            or (base ~= code and weaponName(base))
+            or code
         if name ~= code and code:lower():find("halloween") and not name:lower():find("halloween") then
             name = name .. " (Halloween)"
         end
@@ -5424,14 +5434,16 @@ do
     end
     -- the menu's sections ([Taijutsu-Arts], [Summoning]...): each button belongs to the header above it, by the menu's
     -- order (LayoutOrder under a layout, else the position); worked out again when the menu's children change
-    local sectionsOf = {} -- [tab] = { count, sections }
+    local sectionsOf = {} -- [tab] = { count, at, sections }
     local function categoryOf(code)
         local _, tab = subButton(code)
         if not tab then return nil end
-        local children = tab:GetChildren()
         local cached = sectionsOf[tab]
-        if not cached or cached.count ~= #children then
-            cached = { count = #children, sections = {} }
+        -- (the menu's children are counted again at most every 2 s, not once per scroll: it has hundreds)
+        local children = (not cached or os.clock() - cached.at > 2) and tab:GetChildren()
+        if cached and children and cached.count == #children then cached.at = os.clock() end
+        if not cached or (children and cached.count ~= #children) then
+            cached = { count = #children, at = os.clock(), sections = {} }
             sectionsOf[tab] = cached
             local sections = cached.sections
             local layout = tab:FindFirstChildWhichIsA("UIGridStyleLayout")
