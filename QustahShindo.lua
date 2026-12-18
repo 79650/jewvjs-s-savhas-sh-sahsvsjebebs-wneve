@@ -9292,8 +9292,8 @@ do
     local fixes = {}
     -- (transient: what it hides goes away by itself, so the list holds it weakly and lets the game's own removal free
     -- it; a long session of clone spam would otherwise keep every clone in memory)
-    local transientFixes = { satoriFix = true, hideEffects = true, modeAuraFix = true }
-    local fixOptions = { keepNear = false, auraMine = false }
+    local transientFixes = { satoriFix = true, hideEffects = true }
+    local fixOptions = { keepNear = false }
     local susanooRate = 100
     local function fixState(name)
         local state = fixes[name]
@@ -9577,39 +9577,6 @@ do
                 end
             end
         end,
-        -- Mode aura fix: a mode puts its aura on the character (the mode's "gates" model: bodyeffect, kgeffect) for
-        -- as long as it lasts, on every player in it: Gates 1100 particles a second and 24 beams, Seven Heaven
-        -- 1000, Kenichi 900, the tailed beasts 470-750, Curse Mark 700... Emitters on player characters run at a
-        -- quarter of their rate, beams and lights are switched off; ur own only with "Include my aura"
-        modeAuraFix = function(state, alive)
-            local includeMine = fixOptions.auraMine
-            local function ownerOf(object)
-                local node = object
-                while node and node.Parent and node.Parent ~= workspace do
-                    node = node.Parent
-                end
-                return node and node:IsA("Model") and Players:GetPlayerFromCharacter(node) or nil
-            end
-            local function check(object)
-                local emitter = object:IsA("ParticleEmitter")
-                if not (emitter or object:IsA("Beam") or object:IsA("Light")) then return end
-                local owner = ownerOf(object)
-                if not owner or (owner == LocalPlayer and not includeMine) then return end
-                if emitter then
-                    state.props[object] = { property = "Rate", value = object.Rate }
-                    object.Rate = object.Rate / 4
-                else
-                    state.props[object] = { property = "Enabled", value = object.Enabled }
-                    object.Enabled = false
-                end
-            end
-            watch(state.links, "Mode aura fix", workspace.DescendantAdded, function(object)
-                pcall(check, object)
-            end)
-            for _, player in ipairs(Players:GetPlayers()) do
-                if player.Character then sliced(player.Character:GetDescendants(), check, alive) end
-            end
-        end,
         -- Outfit rebuild fix: the game rebuilds a character's whole outfit (ReplicatedStorage.custocharacter's make)
         -- on every mode, form or bloodline change, then walks the character 11 more times; one transformation sends
         -- several in a row. For other players' characters the calls are merged (the last one runs 0.5 s later) and a
@@ -9880,15 +9847,6 @@ do
     local fixCard = GraphicsPage:Card({ Title = "FPS drop fixes", Icon = "fan", Side = "Right" })
     -- (each fix's own option sits right under it, shown while the fix is on)
     local fixExtras = {
-        modeAuraFix = {
-            Title = "Include my aura",
-            Desc = "Ur own mode aura too",
-            Flag = "fx_auramine",
-            Callback = function(on)
-                fixOptions.auraMine = on
-                if fixes.modeAuraFix then setFix("modeAuraFix", true) end
-            end,
-        },
         hideEffects = {
             Title = "Keep effects near me",
             Desc = "Shows what starts within 25 studs",
@@ -9899,11 +9857,10 @@ do
             end,
         },
     }
-    -- Fixes: what other characters bring (susanoos, auras, bolts, clones, outfits); Effects: jutsu effects nd the map
+    -- Fixes: what other characters bring (susanoos, bolts, clones, outfits); Effects: jutsu effects nd the map
     local fixTabs = fixCard:Tabs({ "Fixes", "Effects" })
     for _, item in ipairs({
         { "Fixes", "susanooFix", "Susanoo FPS fix", "Full susanoos: npcs nd players" },
-        { "Fixes", "modeAuraFix", "Mode aura fix", "Lighter mode auras on players" },
         { "Fixes", "lightningFix", "Lightning bolt fix", "Shock Cloak, thor nd lightning jutsus" },
         { "Fixes", "satoriFix", "Clone FPS fix", "Character clones: satori, genjutsus, clone jutsus" },
         {
