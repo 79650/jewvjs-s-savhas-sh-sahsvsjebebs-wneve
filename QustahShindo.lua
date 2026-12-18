@@ -5,10 +5,7 @@ local rawLink =
     "https://raw.githubusercontent.com/79650/jewvjs-s-savhas-sh-sahsvsjebebs-wneve/refs/heads/main/QustahShindo.lua"
 
 local env = (getgenv and getgenv()) or _G
--- Every file the hub downloads comes from raw GitHub first and from jsDelivr when raw fails (some connections get raw
--- requests reset, each one then hangs). jsDelivr keeps a branch's files for up to 12 hours after a push, so it is
--- only the fallback. The ?t= query, new each time, skips the 5-minute cache of raw files (GitHub's and the executor's),
--- so a fresh push is picked up at once.
+-- Downloads: raw GitHub first (?t= skips its 5-min cache), jsDelivr only as fallback (it can lag 12 h behind a push)
 local function mirrorOf(url)
     return (
         url:gsub(
