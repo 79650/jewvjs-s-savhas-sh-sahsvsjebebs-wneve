@@ -334,6 +334,28 @@ local function missionInfo(m) -- mission text, type and target position
     local text, objective = val("text"), val("objective")
     return type(text) == "string" and text or nil, type(objective) == "string" and objective or nil, pos
 end
+-- Codes: the game's code box (Main.Customization.Codes) sends what is typed as startevent "addtwitter"; a code the
+-- server takes lands in statz.twitter under its own name, which is how a working code is told from a wrong or old one
+local function usedCodes()
+    local st = statz()
+    return st and st:FindFirstChild("twitter")
+end
+local function codeUsed(code)
+    local used = usedCodes()
+    return used ~= nil and used:FindFirstChild(code) ~= nil
+end
+-- sends one code and waits up to 4 s for it to land: "accepted", "used" (in the list already) or "invalid"; "sent"
+-- when there is no list to check (a new account)
+local function tryCode(code)
+    if codeUsed(code) then return "used" end
+    fire("addtwitter", code)
+    if not usedCodes() then return "sent" end
+    for _ = 1, 20 do
+        task.wait(0.2)
+        if codeUsed(code) then return "accepted" end
+    end
+    return "invalid"
+end
 local function fireVC(command) -- fires workspace.VC.RemoteEvent directly (no chat message is sent)
     local vc = workspace:FindFirstChild("VC")
     local re = vc and vc:FindFirstChild("RemoteEvent")
@@ -489,13 +511,6 @@ local function cardLoop(tag, card, interval, callback)
 end
 local function notify(title, content, icon, color)
     if Window then Window:Notify({ Title = title, Content = content, Icon = icon or "bell", Color = color }) end
-    -- every notification also goes to the Dashboard's Activity feed (newest on top, with its time)
-    if hub.Activity then
-        local kind = (color == "success" or color == "warning" or color == "danger") and color or nil
-        pcall(function()
-            hub.Activity:Add({ Title = tostring(title) .. ": " .. tostring(content), Kind = kind })
-        end)
-    end
 end
 local function setValue(getter, value, label)
     local ok, err = pcall(function()
@@ -937,8 +952,78 @@ do
         },
     })
     local dashboardPage = dashboard.Pages and dashboard.Pages[1] or dashboard
-    local activityCard = dashboardPage:Card({ Title = "Activity", Icon = "history", Side = "Right" })
-    hub.Activity = activityCard:Timeline({ Compact = true, Max = 50, Height = 160 })
+    -- Codes: paste codes to try them (one by one, each checked against statz.twitter); below, every code u entered
+    local codesCard = dashboardPage:Card({ Title = "Codes", Icon = "gift", Side = "Right" })
+    local codesHead = codesCard:HeaderText({ Text = "", Color = "muted" })
+    local trying = false
+    local codesInput
+    codesInput = codesCard:ActionInput({
+        Icon = "gift",
+        Placeholder = "Paste codes (space between)",
+        Button = "Try",
+        Hint = "Each one is checked: accepted, invalid or already used",
+        Callback = function(text)
+            if trying then return end
+            local codes, seen = {}, {}
+            for code in tostring(text):gmatch("[^%s,;]+") do
+                if not seen[code] then
+                    seen[code] = true
+                    codes[#codes + 1] = code
+                end
+            end
+            if #codes == 0 then return end
+            trying = true
+            task.spawn(function()
+                local count = { accepted = 0, invalid = 0, used = 0, sent = 0 }
+                local bad = {}
+                for i, code in ipairs(codes) do
+                    codesInput:SetHint(("Trying %d / %d: %s"):format(i, #codes, code))
+                    local result = tryCode(code)
+                    count[result] += 1
+                    if result == "invalid" then bad[#bad + 1] = code end
+                    if result ~= "used" and i < #codes then task.wait(1) end
+                end
+                trying = false
+                local parts = {}
+                for _, key in ipairs({ "accepted", "invalid", "used", "sent" }) do
+                    if count[key] > 0 then
+                        parts[#parts + 1] = count[key] .. " " .. (key == "used" and "already used" or key)
+                    end
+                end
+                local summary = table.concat(parts, " · ")
+                codesInput:SetHint(summary, count.accepted > 0 and "ok" or (count.invalid > 0 and "error" or nil))
+                notify(
+                    "Codes",
+                    summary .. (#bad > 0 and ("\nNot accepted: " .. table.concat(bad, ", ")) or ""),
+                    "gift",
+                    count.accepted > 0 and "success" or (count.invalid > 0 and "warning" or nil)
+                )
+            end)
+        end,
+    })
+    local codesTable = codesCard:Table({ Height = 130, Search = true, Columns = { "Entered codes" }, Items = {} })
+    local shownCodes
+    local function refreshCodes()
+        local used = usedCodes()
+        local names = {}
+        for _, c in ipairs(used and used:GetChildren() or {}) do
+            names[#names + 1] = c.Name
+        end
+        table.sort(names, function(a, b)
+            return a:lower() < b:lower()
+        end)
+        local key = table.concat(names, "\0")
+        if key == shownCodes then return end
+        shownCodes = key
+        local rows = {}
+        for i, name in ipairs(names) do
+            rows[i] = { name }
+        end
+        codesTable:SetItems(rows)
+        codesHead:Set(used and (#names .. " used") or "")
+    end
+    pcall(refreshCodes) -- (filled right away; then every 2 s while it is on screen)
+    cardLoop("Codes", codesCard, 2, refreshCodes)
 end
 
 -- A card's live state on the right of its title row, its title dot green while it runs (yellow while it waits), and
@@ -10005,38 +10090,34 @@ do
 end
 
 ----- Gift codes -----
--- Entered once the hub opens, each only if statz.twitter (the codes u already used) does not have it yet. The game's
--- code box (Main.Customization.Codes) sends what is typed as startevent "addtwitter".
+-- Tried once the hub opens, each only if it isn't in statz.twitter (the codes u already used) yet; the notice says
+-- whether the game took it
 do
     local giftCodes = {
         { "RELLGIFTbag!", "Bloodline Bag" },
         { "RELLGIFTsc!", "Server Creator" },
     }
     task.spawn(function()
-        local st = statz()
-        while hub.Running and not st do
+        while hub.Running and not statz() do
             task.wait(0.5)
-            st = statz()
         end
-        -- (a new account may not have the folder yet: then the codes are entered anyway)
+        -- (a new account may not have the list yet: then the codes are sent anyway)
         for _ = 1, 20 do
-            if not hub.Running or st:FindFirstChild("twitter") then break end
+            if not hub.Running or usedCodes() then break end
             task.wait(0.5)
         end
-        if not hub.Running then return end
-        local used = st:FindFirstChild("twitter")
         for _, item in ipairs(giftCodes) do
-            local code = item[1]
-            local bare = code:gsub("%p", "")
-            local done = false
-            for _, name in ipairs({ code, code:lower(), bare, bare:lower() }) do
-                if used and used:FindFirstChild(name) then done = true end
+            if not hub.Running then return end
+            local code, reward = item[1], item[2]
+            local result = tryCode(code)
+            if result == "accepted" then
+                notify("Codes", code .. " accepted: " .. reward, "gift", "success")
+            elseif result == "invalid" then
+                notify("Codes", code .. " wasn't accepted (expired?)", "gift", "warning")
+            elseif result == "sent" then
+                notify("Codes", "Entered " .. code .. " (" .. reward .. ")", "gift")
             end
-            if not done then
-                fire("addtwitter", code)
-                notify("Codes", "Entered " .. code .. " (" .. item[2] .. ")", "gift")
-                task.wait(1)
-            end
+            if result ~= "used" then task.wait(1) end
         end
     end)
 end
