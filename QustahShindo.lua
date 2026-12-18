@@ -6247,6 +6247,7 @@ do
         for _, list in ipairs({ timed, passed }) do
             for _, e in ipairs(list) do
                 if was[e.code] == false and e.owned and (e.code == sniper.run.target or hub.LastGrab == e.code) then
+                    hub.LastGrab = nil
                     sniper.got(e.code)
                 end
                 was[e.code] = e.owned
@@ -7572,12 +7573,12 @@ do
                     else
                         if hub.SkyDown then hub.SkyDown() end
                         hub.ScrollBusy = true
+                        local camera = workspace.CurrentCamera
+                        local cameraBefore = camera and camera.CFrame -- (put back once done, error or not: clickOn turns it)
                         local ok, err = pcall(function()
                             -- as DogeHub: on it and clicking every frame until it is gone (taken, by u or anyone) or
                             -- yours; one click right after the teleport can land before the server has u there
                             local first, frames, started = true, 0, os.clock()
-                            local camera = workspace.CurrentCamera
-                            local cameraBefore = camera and camera.CFrame -- (put back once done: clickOn turns it)
                             while
                                 hub.Running
                                 and (hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper)
@@ -7611,11 +7612,11 @@ do
                                 task.wait()
                             end
                             if hasScroll(v.Name) then ignored[v] = true end
-                            if cameraBefore and camera.Parent then camera.CFrame = cameraBefore end
                             local still = hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper
                             if hub.Running and still and hub.ScrollSnipe.Spawn and not inMission() then toSpawn() end
                         end)
                         hub.ScrollBusy = false
+                        if cameraBefore and camera.Parent then camera.CFrame = cameraBefore end
                         if not ok then error(err, 0) end
                         return
                     end
