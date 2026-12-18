@@ -493,7 +493,7 @@ end
 -- Codes: the game's code box (Main.Customization.Codes) sends what is typed as startevent "addtwitter"; a code the
 -- server takes lands in statz.twitter under its own name, which is how a working code is told from a wrong or old one
 -- (one table: the main chunk is near Lua's 200 locals)
-local Codes = { results = {}, busy = false } -- results: code -> last result this session
+local Codes = { results = {} } -- results: code -> last result this session
 function Codes.list()
     local st = statz()
     return st and st:FindFirstChild("twitter")
@@ -514,7 +514,7 @@ function Codes.try(code)
     end
     return "invalid"
 end
--- the codes the wiki lists as active (code, reward); the ones not entered yet are tried when the hub opens
+-- the codes the wiki lists as active (code, reward); the Codes card has an Enter button for each one not entered yet
 Codes.active = {
     { "6Years0fSHINDOLIFE!", "150k RC + 300 spins" },
     { "ThankYouForPatience250Patch!", "10k RC + 100 spins" },
@@ -528,35 +528,6 @@ Codes.active = {
     { "RELLGIFTsc!", "Server Creator" },
     { "RELLGIFTbag!", "Bloodline Bag" },
 }
--- tries the codes one by one (1 s apart) and tells how it went in one notice; onStep(i, total, code) shows progress
-function Codes.tryAll(codes, onStep)
-    if Codes.busy or #codes == 0 then return nil end
-    Codes.busy = true
-    local count = { accepted = 0, invalid = 0, used = 0, sent = 0 }
-    local bad = {}
-    for i, code in ipairs(codes) do
-        if not hub.Running then break end
-        if onStep then onStep(i, #codes, code) end
-        local result = Codes.try(code)
-        Codes.results[code] = result
-        count[result] += 1
-        if result == "invalid" then bad[#bad + 1] = code end
-        if result ~= "used" and i < #codes then task.wait(1) end
-    end
-    Codes.busy = false
-    local parts = {}
-    for _, key in ipairs({ "accepted", "invalid", "used", "sent" }) do
-        if count[key] > 0 then parts[#parts + 1] = count[key] .. " " .. (key == "used" and "already used" or key) end
-    end
-    local summary = table.concat(parts, " · ")
-    notify(
-        "Codes",
-        summary .. (#bad > 0 and ("\nNot accepted: " .. table.concat(bad, ", ")) or ""),
-        "gift",
-        count.accepted > 0 and "success" or (count.invalid > 0 and "warning" or nil)
-    )
-    return summary, count
-end
 local function setValue(getter, value, label)
     local ok, err = pcall(function()
         local obj = getter()
@@ -997,41 +968,45 @@ do
         },
     })
     local dashboardPage = dashboard.Pages and dashboard.Pages[1] or dashboard
-    -- Codes: Active = the active codes u haven't entered yet (with a box to try any code); Entered = every code u
+    -- Codes: Active = the active codes u haven't entered yet, each with an Enter button; Entered = every code u
     -- entered (statz.twitter). A code that goes through moves from the first list to the second.
     local codesCard = dashboardPage:Card({ Title = "Codes", Icon = "gift", Side = "Right" })
     local codesHead = codesCard:HeaderText({ Text = "", Color = "muted" })
     local codeTabs = codesCard:Tabs({ "Active", "Entered" })
-    local codesInput
-    codesInput = codeTabs.Active:ActionInput({
-        Icon = "gift",
-        Placeholder = "Paste codes (space between)",
-        Button = "Try",
-        Hint = "Each one is checked: accepted, invalid or already used",
-        Callback = function(text)
-            if Codes.busy then return end
-            local codes, seen = {}, {}
-            for code in tostring(text):gmatch("[^%s,;]+") do
-                if not seen[code] then
-                    seen[code] = true
-                    codes[#codes + 1] = code
-                end
-            end
+    local entering = {}
+    local shownCodes
+    local refreshCodes, activeList
+    activeList = codeTabs.Active:ItemList({
+        Icon = false,
+        Search = false,
+        Button = "Enter",
+        Rows = 4,
+        Empty = "All active codes entered",
+        Items = {},
+        Callback = function(item)
+            local code = item.Code
+            if entering[code] then return end
+            entering[code] = true
+            activeList:SetDesc(item.Title, "Entering...")
             task.spawn(function()
-                local summary, count = Codes.tryAll(codes, function(i, total, code)
-                    codesInput:SetHint(("Trying %d / %d: %s"):format(i, total, code))
-                end)
-                if summary then
-                    codesInput:SetHint(summary, count.accepted > 0 and "ok" or (count.invalid > 0 and "error" or nil))
+                local result = Codes.try(code)
+                Codes.results[code] = result
+                entering[code] = nil
+                if result == "accepted" then
+                    notify("Codes", code .. " accepted: " .. item.Reward, "gift", "success")
+                elseif result == "invalid" then
+                    notify("Codes", code .. " didn't work (expired?)", "gift", "warning")
+                elseif result == "sent" then
+                    notify("Codes", "Entered " .. code, "gift")
                 end
+                shownCodes = nil
+                pcall(refreshCodes)
             end)
         end,
     })
-    local activeTable = codeTabs.Active:Table({ Height = 130, Columns = { "Code", "Reward" }, Items = {} })
     local enteredTable =
         codeTabs.Entered:Table({ Height = 150, Search = true, Columns = { "Entered codes" }, Items = {} })
-    local shownCodes
-    local function refreshCodes()
+    function refreshCodes()
         local used = Codes.list()
         local names = {}
         for _, c in ipairs(used and used:GetChildren() or {}) do
@@ -1043,12 +1018,17 @@ do
         local left = {}
         for _, item in ipairs(Codes.active) do
             if not (used and used:FindFirstChild(item[1])) then
-                left[#left + 1] = { item[1], Codes.results[item[1]] == "invalid" and "Didn't work" or item[2] }
+                left[#left + 1] = {
+                    Title = item[1],
+                    Desc = Codes.results[item[1]] == "invalid" and "Didn't work" or item[2],
+                    Code = item[1],
+                    Reward = item[2],
+                }
             end
         end
         local leftKey = {}
         for i, row in ipairs(left) do
-            leftKey[i] = row[1] .. "=" .. row[2]
+            leftKey[i] = row.Title .. "=" .. row.Desc
         end
         local key = table.concat(names, "\0") .. "\1" .. table.concat(leftKey, "\0")
         if key == shownCodes then return end
@@ -1058,7 +1038,7 @@ do
             rows[i] = { name }
         end
         enteredTable:SetItems(rows)
-        activeTable:SetItems(left)
+        activeList:SetItems(left)
         codesHead:Set(used and (#left > 0 and (#left .. " left") or (#names .. " used")) or "")
     end
     pcall(refreshCodes) -- (filled right away; then every 2 s while it is on screen)
@@ -10127,25 +10107,6 @@ do
         end)
     )
 end
-
------ Active codes -----
--- The active codes not in statz.twitter (the codes u already used) are tried once the hub opens; one notice says
--- which went through
-task.spawn(function()
-    while hub.Running and not statz() do
-        task.wait(0.5)
-    end
-    -- (a new account may not have the list yet: then the codes are sent anyway)
-    for _ = 1, 20 do
-        if not hub.Running or Codes.list() then break end
-        task.wait(0.5)
-    end
-    local codes = {}
-    for _, item in ipairs(Codes.active) do
-        if not Codes.isUsed(item[1]) then codes[#codes + 1] = item[1] end
-    end
-    if hub.Running then Codes.tryAll(codes) end
-end)
 
 Window:SettingsTab({ Simple = true, Dock = true }) -- (Dock: Right / Bottom / Sidebar; its icon only in the dock)
 Window.Config:LoadAutoLoad()
