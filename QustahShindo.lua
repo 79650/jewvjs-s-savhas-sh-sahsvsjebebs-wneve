@@ -4935,18 +4935,11 @@ do
     -- toggles u turned on (Start at reset turns them on again for a new day); one the hub turns off once its daily
     -- is done stays on this list
     local dailyWanted, dailyAutoOff = {}, false
-    local bossByDaily = false -- Boss quest turned Boss farm on (and turns it off again)
-    local function stopDailyBoss()
-        if not bossByDaily then return end
-        bossByDaily = false
-        Window:SetFlag("farm_boss", false)
-    end
     for _, item in ipairs({
         { "M1", "Punches for da M1 daily", "dl_m1", "PunchD" },
         { "Rush", "Rushes for da rush daily", "dl_rush", "Rush" },
         { "Chi charge", "Charges chi for da daily", "dl_chi", "Chi" },
         { "Tree jumps", "Jumps for da tree daily", "dl_tree", "TreeD" },
-        { "Boss quest", "Runs boss farm till da boss daily is done", "dl_boss", "BossD" },
     }) do
         autoDailyCard:Toggle({
             Title = item[1],
@@ -4960,7 +4953,6 @@ do
                 elseif not dailyAutoOff then
                     dailyWanted[item[3]] = nil
                 end
-                if item[4] == "BossD" and not v then stopDailyBoss() end
             end,
         })
     end
@@ -4983,10 +4975,10 @@ do
             daily.NotifyDone = v
         end,
     })
-    -- daily quest type -> Auto daily toggle
+    -- daily quest type -> Auto daily toggle (the boss daily has no toggle: it is only tracked)
     local dailyFlags =
-        { punch = "dl_m1", rush = "dl_rush", chakra = "dl_chi", treejump = "dl_tree", fightboss = "dl_boss" }
-    local dailyState = { dl_m1 = "PunchD", dl_rush = "Rush", dl_chi = "Chi", dl_tree = "TreeD", dl_boss = "BossD" } -- flag -> farm field
+        { punch = "dl_m1", rush = "dl_rush", chakra = "dl_chi", treejump = "dl_tree", fightboss = "fightboss" }
+    local dailyState = { dl_m1 = "PunchD", dl_rush = "Rush", dl_chi = "Chi", dl_tree = "TreeD" } -- flag -> farm field
     -- Daily Tracker: a bar per daily the game gave you (green once it is done)
     local trackerCard = DailyPage:Card({ Title = "Daily tracker", Icon = "list-checks", Side = "Right" })
     local trackerHead = trackerCard:HeaderText({ Text = "" })
@@ -5062,12 +5054,6 @@ do
         trackerHead:SetColor(allDone and "live" or "muted")
         if allDone and allDoneBefore == false and daily.NotifyDone then notify("Daily", "All dailies done", "check") end
         allDoneBefore = allDone
-        -- Boss quest: Boss farm runs while the boss daily is on the list and not done
-        local bossGroup = groups.dl_boss
-        if farm.BossD and bossGroup and bossGroup.done < bossGroup.total and not farm.Boss then
-            bossByDaily = true
-            Window:SetFlag("farm_boss", true)
-        end
         for flag, group in pairs(groups) do
             if dailyState[flag] and farm[dailyState[flag]] == true and group.total == group.done then
                 dailyAutoOff = true
