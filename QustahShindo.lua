@@ -5371,6 +5371,19 @@ do
             or (base ~= code and (u:FindFirstChild(base) ~= nil or u:FindFirstChild(base .. "scroll") ~= nil))
     end
     hub.ScrollOwned = owned -- (the snipe loop asks it too, so it never goes for one u have)
+    -- a spawned scroll's part to click, when it is out (Y -1000..2000; stored copies sit outside): its "sh"; under
+    -- GLOBALTIME any clickable part, however deep (weapon spawns like SL2kiba are built differently)
+    local skipFolders = { clienttell = true, DOSPAWM = true }
+    function hub.ScrollPart(v, deep)
+        if skipFolders[v.Name] then return nil end
+        local part = v:IsA("Model") and v:FindFirstChild("sh")
+        if not (part and part:IsA("BasePart")) and deep then
+            local cd = v:FindFirstChildWhichIsA("ClickDetector", true)
+            part = cd and cd.Parent
+        end
+        if not (part and part:IsA("BasePart")) then return nil end
+        return (part.Position.Y > -1000 and part.Position.Y < 2000) and part or nil
+    end
     -- the entry with the display name: a direct child of alljutsu, else one nested deeper (weapons and kenjutsu
     -- styles sit in sub-folders), for the code or else the move it stands for; the deep lookup is indexed once and
     -- redone only for a name it did not have
@@ -6209,9 +6222,7 @@ do
     -- below / above, -1000..2000 is out, as the snipe loop and DogeHub check); with `any`, else the game's own note
     -- for it, else any scroll model out that u don't own, in case the game names it otherwise
     local function outModel(model)
-        local sh = model and model:IsA("Model") and model:FindFirstChild("sh")
-        if not sh then return false end
-        return sh:IsA("BasePart") and sh.Position.Y > -1000 and sh.Position.Y < 2000
+        return model ~= nil and hub.ScrollPart(model, model.Parent ~= workspace) ~= nil
     end
     function sniper.find(code, any)
         local folders = { workspace, workspace:FindFirstChild("GLOBALTIME") }
@@ -7577,9 +7588,10 @@ do
         local on = hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper
         if not on or hub.FarmBusy or (hub.MentorBusy and hub.MentorBusy()) or inMission() then return end
         for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
+            local deep = folder ~= workspace -- (GLOBALTIME: every child, nested parts too, as DogeHub)
             for _, v in ipairs(folder:GetChildren()) do
-                local sh = v:IsA("Model") and v:FindFirstChild("sh")
-                if sh and sh:IsA("BasePart") and sh.Position.Y > -1000 and sh.Position.Y < 2000 and not ignored[v] then
+                local sh = not ignored[v] and hub.ScrollPart and hub.ScrollPart(v, deep)
+                if sh then
                     if hasScroll(v.Name) then
                         ignored[v] = true
                     else
@@ -7597,8 +7609,7 @@ do
                                 and not inMission()
                                 and v.Parent
                                 and sh.Parent
-                                and sh.Position.Y > -1000
-                                and sh.Position.Y < 2000
+                                and hub.ScrollPart(v, deep) == sh
                             do
                                 if hasScroll(v.Name) then
                                     ignored[v] = true
