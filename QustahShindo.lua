@@ -9610,6 +9610,62 @@ do
                 if player.Character then sliced(player.Character:GetDescendants(), check, alive) end
             end
         end,
+        -- Outfit rebuild fix: the game rebuilds a character's whole outfit (ReplicatedStorage.custocharacter's make)
+        -- on every mode, form or bloodline change, then walks the character 11 more times; one transformation sends
+        -- several in a row. For other players' characters the calls are merged (the last one runs 0.5 s later) and a
+        -- character over 150 studs away waits till it comes closer. Ur own character and clones are rebuilt as usual.
+        outfitFix = function(state, alive)
+            local module = ReplicatedStorage:FindFirstChild("custocharacter")
+            local target = module and moduleTable(module, "make")
+            if not target then
+                notify("Outfit rebuild fix", "Couldn't find da outfit script", "triangle-alert", "warning")
+                return
+            end
+            local original = rawget(target, "make")
+            local pending = {}
+            local function run(char)
+                local args = pending[char]
+                pending[char] = nil
+                if args and char.Parent then pcall(original, table.unpack(args, 1, args.n)) end
+            end
+            local function near(char)
+                local root = char:FindFirstChild("HumanoidRootPart")
+                local camera = workspace.CurrentCamera
+                return not (root and camera) or (root.Position - camera.CFrame.Position).Magnitude <= 150
+            end
+            local function due(char)
+                if not pending[char] then return end
+                if not char.Parent then
+                    pending[char] = nil
+                elseif not alive() or near(char) then
+                    run(char)
+                else
+                    task.delay(1, due, char)
+                end
+            end
+            local wrapper
+            wrapper = function(owner, char, ...)
+                if
+                    not alive()
+                    or owner == LocalPlayer
+                    or typeof(char) ~= "Instance"
+                    or char == LocalPlayer.Character
+                    or not Players:GetPlayerFromCharacter(char)
+                then
+                    return original(owner, char, ...)
+                end
+                local first = pending[char] == nil
+                pending[char] = table.pack(owner, char, ...)
+                if first then task.delay(0.5, due, char) end
+            end
+            target.make = wrapper
+            state.restore = function()
+                if rawget(target, "make") == wrapper then target.make = original end
+                for char in pairs(pending) do
+                    task.spawn(run, char)
+                end
+            end
+        end,
         satoriFix = function(state, alive)
             local function check(object)
                 if
@@ -9785,6 +9841,7 @@ do
         { "modeAuraFix", "Mode aura fix", "Lighter mode auras on players" },
         { "lightningFix", "Lightning bolt fix", "Shock Cloak, thor nd lightning jutsus" },
         { "satoriFix", "Clone FPS fix", "Character clones: satori, genjutsus, clone jutsus" },
+        { "outfitFix", "Outfit rebuild fix", "Others' mode changes: outfit rebuilt once, far ppl later" },
         { "hideEffects", "Hide effect parts", "Jutsu nd combo effects, others' too" },
         { "disableClouds", "Disable clouds", "Clouds nd sky" },
         { "disableParticles", "Disable particles", "Dust nd black flames" },
