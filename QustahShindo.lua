@@ -1823,10 +1823,39 @@ do
     end
 
     local Spectating = nil
-    local function spectate(plr)
+    local onSpectate = nil -- set by the Spectate card: keeps its list on who u watch
+    local ContextActionService = service("ContextActionService")
+    local spectate
+    -- A / D while watching someone: previous / next player. The keys are sunk so ur own character stays put.
+    local function cycleSpectate(_, state, input)
+        if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Sink end
+        local others = {}
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then others[#others + 1] = plr end
+        end
+        if #others == 0 then return Enum.ContextActionResult.Sink end
+        local at = table.find(others, Spectating) or 1
+        local step = input.KeyCode == Enum.KeyCode.A and -1 or 1
+        spectate(others[(at - 1 + step) % #others + 1])
+        return Enum.ContextActionResult.Sink
+    end
+    function spectate(plr)
         Spectating = plr
         local _, hum = getCharacter(plr or LocalPlayer)
         if hum and Camera then Camera.CameraSubject = hum end
+        if plr and plr ~= LocalPlayer then
+            ContextActionService:BindActionAtPriority(
+                "QustahSpectateCycle",
+                cycleSpectate,
+                false,
+                Enum.ContextActionPriority.High.Value,
+                Enum.KeyCode.A,
+                Enum.KeyCode.D
+            )
+        else
+            ContextActionService:UnbindAction("QustahSpectateCycle")
+        end
+        if onSpectate then onSpectate(plr) end
     end
 
     ----- Server -----
@@ -3603,6 +3632,9 @@ do
         ----- Player: general -----
         local Spec = playerPage:Card({ Title = "Spectate", Icon = "tv-classic", Side = "Right" })
         local specList = Spec:PlayerList({ Title = "Player", Multi = false, Height = 120 })
+        onSpectate = function(plr)
+            if plr and plr ~= LocalPlayer then specList:Set({ plr.UserId }, true) end
+        end
         local specRow = Spec:Row({ Widths = { 2, 1 } })
         specRow:Button({
             Title = "Spectate",
