@@ -6063,10 +6063,19 @@ do
     end)
     sniper.fromFile = table.clone(sniper.cfg)
     function sniper.save()
-        pcall(function()
+        local ok = pcall(function()
             if makefolder and isfolder and not isfolder("QustahShindo") then makefolder("QustahShindo") end
-            if writefile then writefile(sniper.file, HttpService:JSONEncode(sniper.cfg)) end
+            writefile(sniper.file, HttpService:JSONEncode(sniper.cfg))
         end)
+        if not ok and not sniper.saveWarned then -- (once: it would go on after a teleport without its state)
+            sniper.saveWarned = true
+            notify(
+                "Scroll sniper",
+                "Can't save its state (writefile), it won't go on after a teleport",
+                "scroll-text",
+                "warning"
+            )
+        end
     end
     local sniperTab = listTabs.Sniper
     local function setting(key)
@@ -6237,7 +6246,9 @@ do
         local why = { total = 0 } -- why the others are left out (the reason when none is left)
         for _, list in ipairs({ timed, passed }) do
             for _, e in ipairs(list) do
-                if was[e.code] == false and e.owned then sniper.got(e.code) end
+                if was[e.code] == false and e.owned and (e.code == sniper.run.target or hub.LastGrab == e.code) then
+                    sniper.got(e.code)
+                end
                 was[e.code] = e.owned
                 local _, reason = sniper.wanted(e)
                 why.total = why.total + 1
@@ -6306,6 +6317,9 @@ do
     function hub.SkyDown()
         sniper.sky(false)
     end
+    hubConnect(LocalPlayer.CharacterAdded, function() -- (a new character: the old one's spot means nothing)
+        sniper.run.ground = nil
+    end)
     hub.Cleanup[#hub.Cleanup + 1] = hub.SkyDown
     function sniper.go(id, name, why)
         local run, c = sniper.run, sniper.cfg
@@ -7521,6 +7535,7 @@ do
         end
     end
     local ignored = setmetatable({}, { __mode = "k" })
+    local retryAt = setmetatable({}, { __mode = "k" }) -- one not taken in 20 s: left 10 s (farm and the rest go on)
     local function hasScroll(name) -- (the Scrolls page's check when it is there: it knows unlock / BOSSDROP names)
         if hub.ScrollOwned then return hub.ScrollOwned(name) end
         local s = statz()
@@ -7544,7 +7559,14 @@ do
         for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
             for _, v in ipairs(folder:GetChildren()) do
                 local sh = v:IsA("Model") and v:FindFirstChild("sh")
-                if sh and sh:IsA("BasePart") and sh.Position.Y > -1000 and sh.Position.Y < 2000 and not ignored[v] then
+                if
+                    sh
+                    and sh:IsA("BasePart")
+                    and sh.Position.Y > -1000
+                    and sh.Position.Y < 2000
+                    and not ignored[v]
+                    and os.clock() >= (retryAt[v] or 0)
+                then
                     if hasScroll(v.Name) then
                         ignored[v] = true
                     else
@@ -7553,7 +7575,9 @@ do
                         local ok, err = pcall(function()
                             -- as DogeHub: on it and clicking every frame until it is gone (taken, by u or anyone) or
                             -- yours; one click right after the teleport can land before the server has u there
-                            local first, frames = true, 0
+                            local first, frames, started = true, 0, os.clock()
+                            local camera = workspace.CurrentCamera
+                            local cameraBefore = camera and camera.CFrame -- (put back once done: clickOn turns it)
                             while
                                 hub.Running
                                 and (hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper)
@@ -7565,7 +7589,12 @@ do
                             do
                                 if hasScroll(v.Name) then
                                     ignored[v] = true
+                                    hub.LastGrab = v.Name
                                     notify("Scroll snipe", v.Name .. " collected", "scroll", "success")
+                                    break
+                                end
+                                if os.clock() - started > 20 then
+                                    retryAt[v] = os.clock() + 10
                                     break
                                 end
                                 -- 7 studs above it, not on it: the game's Char script notes a long teleport that lands
@@ -7582,6 +7611,7 @@ do
                                 task.wait()
                             end
                             if hasScroll(v.Name) then ignored[v] = true end
+                            if cameraBefore and camera.Parent then camera.CFrame = cameraBefore end
                             local still = hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper
                             if hub.Running and still and hub.ScrollSnipe.Spawn and not inMission() then toSpawn() end
                         end)
