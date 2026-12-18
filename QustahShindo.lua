@@ -7619,6 +7619,16 @@ do
                         hub.ScrollBusy = true
                         local camera = workspace.CurrentCamera
                         local cameraBefore = camera and camera.CFrame -- (put back once done, error or not: clickOn turns it)
+                        -- the hub's own windows off while it clicks: a real click on a spot under the hub lands on
+                        -- the hub, not the scroll (put back once done, error or not)
+                        local hidden = {}
+                        local holder = Window and Window.gui and Window.gui.Parent
+                        for _, g in ipairs(holder and holder:GetChildren() or {}) do
+                            if g:IsA("ScreenGui") and g.Enabled and g.Name:find("^QustahUI_") then
+                                g.Enabled = false
+                                hidden[#hidden + 1] = g
+                            end
+                        end
                         local ok, err = pcall(function()
                             -- as DogeHub: on it and clicking every frame until it is yours or gone (taken by anyone,
                             -- despawned); no time cap, it keeps at it; one click right after the teleport can land before the server has u there
@@ -7671,6 +7681,9 @@ do
                         end)
                         hub.ScrollBusy = false
                         if cameraBefore and camera.Parent then camera.CFrame = cameraBefore end
+                        for _, g in ipairs(hidden) do
+                            g.Enabled = true
+                        end
                         if not ok then error(err, 0) end
                         return
                     end
