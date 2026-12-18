@@ -9836,23 +9836,22 @@ do
             end,
         },
     }
-    -- Player fixes: what other characters bring (susanoos, auras, bolts, clones, outfits); Effect fixes: jutsu effects
-    -- nd the map
-    local fixTabs = fixCard:Tabs({ "Player fixes", "Effect fixes" })
+    -- Fixes: what other characters bring (susanoos, auras, bolts, clones, outfits); Effects: jutsu effects nd the map
+    local fixTabs = fixCard:Tabs({ "Fixes", "Effects" })
     for _, item in ipairs({
-        { "Player fixes", "susanooFix", "Susanoo FPS fix", "Full susanoos: npcs nd players" },
-        { "Player fixes", "modeAuraFix", "Mode aura fix", "Lighter mode auras on players" },
-        { "Player fixes", "lightningFix", "Lightning bolt fix", "Shock Cloak, thor nd lightning jutsus" },
-        { "Player fixes", "satoriFix", "Clone FPS fix", "Character clones: satori, genjutsus, clone jutsus" },
+        { "Fixes", "susanooFix", "Susanoo FPS fix", "Full susanoos: npcs nd players" },
+        { "Fixes", "modeAuraFix", "Mode aura fix", "Lighter mode auras on players" },
+        { "Fixes", "lightningFix", "Lightning bolt fix", "Shock Cloak, thor nd lightning jutsus" },
+        { "Fixes", "satoriFix", "Clone FPS fix", "Character clones: satori, genjutsus, clone jutsus" },
         {
-            "Player fixes",
+            "Fixes",
             "outfitFix",
             "Outfit rebuild fix",
             "Others' mode changes: outfit rebuilt once, far ppl later",
         },
-        { "Effect fixes", "hideEffects", "Hide effect parts", "Jutsu nd combo effects, others' too" },
-        { "Effect fixes", "disableClouds", "Disable clouds", "Clouds nd sky" },
-        { "Effect fixes", "disableParticles", "Disable particles", "Dust nd black flames" },
+        { "Effects", "hideEffects", "Hide effect parts", "Jutsu nd combo effects, others' too" },
+        { "Effects", "disableClouds", "Disable clouds", "Clouds nd sky" },
+        { "Effects", "disableParticles", "Disable particles", "Dust nd black flames" },
     }) do
         local tab = fixTabs[table.remove(item, 1)]
         local flag = "fx_" .. item[1]:lower()
