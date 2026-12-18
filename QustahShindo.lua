@@ -3395,46 +3395,8 @@ do
 
         -- Puppet Jump and Wider dash: their on / off switch sits in the card header
         -- Panic TP: one key sends u far up into the sky, the other drops u onto a random spawn point (both only
-        -- while Enabled is on; no key is bound until u pick one). The keys keep themselves in
-        -- QustahShindo/panickeys.json the moment they change, so they come back without saving a profile; the file
-        -- wins over the profile's AutoLoad
-        local panic = { on = false, height = 50000000000, keys = {}, loading = true }
-        local panicKeysFile = "QustahShindo/panickeys.json"
-        local panicFlags = { up = "ab_upkey", spawn = "ab_spawnkey" }
-        local function savePanicKeys()
-            if panic.loading or not writefile then return end
-            local data = {}
-            for name in pairs(panicFlags) do
-                data[name] = panic.keys[name] or false
-            end
-            local ok, err = pcall(function()
-                if makefolder and isfolder and not isfolder("QustahShindo") then makefolder("QustahShindo") end
-                writefile(panicKeysFile, HttpService:JSONEncode(data))
-            end)
-            if not ok then hubError("Panic TP keys", err) end
-        end
-        local function panicKeyChanged(name)
-            return function(key)
-                panic.keys[name] = typeof(key) == "EnumItem" and key.Name or nil
-                savePanicKeys()
-            end
-        end
-        hub.AfterAutoLoad = hub.AfterAutoLoad or {}
-        hub.AfterAutoLoad[#hub.AfterAutoLoad + 1] = function()
-            pcall(function()
-                if not (isfile and isfile(panicKeysFile)) then return end
-                local data = HttpService:JSONDecode(readfile(panicKeysFile))
-                if type(data) ~= "table" then return end
-                for name, flag in pairs(panicFlags) do
-                    local saved = data[name]
-                    local ok, key = pcall(function()
-                        return type(saved) == "string" and Enum.KeyCode[saved] or nil
-                    end)
-                    Window:SetFlag(flag, ok and key or nil)
-                end
-            end)
-            panic.loading = false
-        end
+        -- while Enabled is on; no key is bound until u pick one)
+        local panic = { on = false, height = 50000000000 }
         local PanicCard = moveTab:Card({ Title = "Panic TP", Icon = "send", Side = "Left" })
         PanicCard:Toggle({
             Title = "Enabled",
@@ -3452,7 +3414,6 @@ do
             Title = "Go up",
             Desc = "Teleports u high into da sky",
             Flag = "ab_upkey",
-            Callback = panicKeyChanged("up"),
             DependsOn = { Flag = "ab_on", Reason = "" },
             Pressed = function()
                 if not panicOn() then return end
@@ -3464,7 +3425,6 @@ do
             Title = "Back to spawn",
             Desc = "Drops u onto a random spawn",
             Flag = "ab_spawnkey",
-            Callback = panicKeyChanged("spawn"),
             DependsOn = { Flag = "ab_on", Reason = "" },
             Pressed = function()
                 if not panicOn() then return end
