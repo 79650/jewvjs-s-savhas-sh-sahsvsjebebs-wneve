@@ -5600,12 +5600,12 @@ do
         { Title = "Despawn", Width = 0.15 },
         { Title = "Rarity", Width = 0.1 },
     }
-    -- Join / Private: to the scroll's map, a normal server or a new private one
-    local function joinRow(private)
-        return function(row)
-            local ok, why = hub.Maps.travel(row.PlaceId, private)
-            notify("Scrolls", ok and ("Going to " .. row[2]) or why, "scroll-text", not ok and "warning" or nil)
-        end
+    -- Join: a new private server of the scroll's map (a normal one without the Server Creator pass)
+    local function joinRow(row)
+        local private = hub.Maps.hasPass()
+        local ok, why = hub.Maps.travel(row.PlaceId, private)
+        local text = ok and ("Going to " .. row[2] .. (private and " (private)" or " (no pass: normal server)")) or why
+        notify("Scrolls", text, "scroll-text", not ok and "warning" or nil)
     end
     local timedList = listTabs.Timed:Table({
         Height = 300,
@@ -5616,14 +5616,7 @@ do
         Actions = {
             {
                 Title = "Join",
-                Callback = joinRow(false),
-                Show = function(row)
-                    return row.PlaceId ~= nil
-                end,
-            },
-            {
-                Title = "Private",
-                Callback = joinRow(true),
+                Callback = joinRow,
                 Show = function(row)
                     return row.PlaceId ~= nil
                 end,
