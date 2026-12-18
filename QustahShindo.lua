@@ -6185,6 +6185,13 @@ do
             if model and model:IsA("Model") and model:FindFirstChild("sh") then return model end
         end
         if not any then return end
+        -- the game's own "<name> HAS SPAWNED" note for this server (GLOBALTIME.DOSPAWM, with its spot in pos): out
+        -- here even before its model has reached us
+        local notes = folders[2] and folders[2]:FindFirstChild("DOSPAWM")
+        local name = nameOf(code):lower()
+        for _, note in ipairs(notes and notes:GetChildren() or {}) do
+            if note:IsA("StringValue") and note.Value:lower():find(name, 1, true) then return note end
+        end
         for _, folder in ipairs(folders) do
             for _, model in ipairs(folder:GetChildren()) do
                 local sh = model:IsA("Model") and model:FindFirstChild("sh")
@@ -7534,7 +7541,10 @@ do
                                     notify("Scroll snipe", v.Name .. " collected", "scroll", "success")
                                     break
                                 end
-                                tpTo(sh.CFrame)
+                                -- 7 studs above it, not on it: the game's Char script notes a long teleport that lands
+                                -- within 5 studs of a scroll (or 50 of an NPC) and acts on two of them in 20 s; the
+                                -- click still reaches it from there
+                                tpTo(sh.CFrame + Vector3.new(0, 7, 0))
                                 local cd = sh:FindFirstChildWhichIsA("ClickDetector")
                                 if cd and fireclickdetector then pcall(fireclickdetector, cd) end
                                 if first then combat("mouse1", true) end
