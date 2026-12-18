@@ -5423,8 +5423,13 @@ do
     local function nameOf(code)
         local aj = ReplicatedStorage:FindFirstChild("alljutsu")
         local base = baseCode(code)
-        local name = weaponName(code) -- (first: weapons are not in alljutsu)
-            or (aj and realName(entryOf(aj, code) or (base ~= code and entryOf(aj, base)) or nil))
+        -- the menu the scroll is in says where its name is (a sub ability and a weapon can share a code)
+        local _, tab = subButton(code)
+        local weapon = tab and tab.Name == "WeaponsTab"
+        local move = aj and realName(entryOf(aj, code) or (base ~= code and entryOf(aj, base)) or nil)
+        local name = (weapon and weaponName(code))
+            or move
+            or weaponName(code)
             or (base ~= code and weaponName(base))
             or code
         if name ~= code and code:lower():find("halloween") and not name:lower():find("halloween") then
@@ -6067,8 +6072,7 @@ do
     -- the snipe loop. Each server rolls its own spawns: no scroll there once it is out -> a new private server of that
     -- map while there is time, up to
     -- Max servers, then that one is left for this spawn. When several are due at once, the map with the most of them
-    -- comes first. After a grab, a next one on the same map is waited for here or in a new server (Same map). While
-    -- waiting it can sit far up in the sky (as Panic TP) and comes down just before the spawn. The hub opens again
+    -- comes first. After a grab, a next one on the same map is waited for here or in a new server (Same map). The hub opens again
     -- after each teleport; the settings and the state (tries, skipped, teleport time) are kept in a file so it goes on there.
     sniper.file = "QustahShindo/sniper.json"
     sniper.cfg = {
@@ -6077,7 +6081,6 @@ do
         Lead = 3,
         Dawn = false,
         MaxServers = 5,
-        Sky = true,
         Target = "",
         Tries = 0,
         Skip = {},
@@ -6085,6 +6088,7 @@ do
         LeftAt = 0, -- os.time() of the last teleport, to time it once the hub is open again
     }
     sniper.run = { arrived = os.clock(), leftAt = -math.huge, grabbed = false, was = {} }
+    sniper.notesSeen = setmetatable({}, { __mode = "k" }) -- [DOSPAWM note] = os.clock() it was first seen
     sniper.loading = true -- until the saved state is put back (a settings profile may flip the flags first)
     pcall(function()
         if not (isfile and isfile(sniper.file)) then return end
@@ -6178,13 +6182,6 @@ do
     })
     sniperTab:Divider({ Title = "Extras" })
     sniperTab:Toggle({
-        Title = "Wait in da sky",
-        Desc = "Sits far up while waiting, comes down for da spawn",
-        Flag = "sn_sky",
-        Default = sniper.cfg.Sky,
-        Callback = setting("Sky"),
-    })
-    sniperTab:Toggle({
         Title = "Dawn Hideout access",
         Desc = "Lvl 1000 nd da Dawn Membership pass",
         Flag = "sn_dawn",
@@ -6201,7 +6198,6 @@ do
         Window:SetFlag("sn_same", c.NewServer and "New server" or "Stay here")
         Window:SetFlag("sn_maxservers", c.MaxServers)
         Window:SetFlag("sn_lead", c.Lead)
-        Window:SetFlag("sn_sky", c.Sky)
         Window:SetFlag("sn_dawn", c.Dawn)
         sniper.cfg.On = c.On
         sniper.loading = false
@@ -6211,10 +6207,11 @@ do
     function sniper.show(text)
         sniper.status:Set(text)
     end
-    -- The game is all there (checked once per server): ur character, the unlocked list (what u own) and the spawn
-    -- list, whose size has not changed for 5 s (after a teleport they come in bit by bit)
     -- ready once the Spawns list itself is there (the same read as the Timed / Passed tables, the game's clock with
     -- it) and has stayed the same size for 2 s, with the character and statz.unlocked in
+    hubConnect(workspace.DescendantAdded, function(d)
+        if d.Parent and d.Parent.Name == "DOSPAWM" then sniper.notesSeen[d] = os.clock() end
+    end)
     function sniper.ready()
         local run = sniper.run
         if run.ready then return true end
@@ -6233,8 +6230,8 @@ do
         return run.ready
     end
     -- the scroll in this server: the model named by its code, out in the map (the game keeps scroll models stored far
-    -- below / above, -1000..2000 is out, as the snipe loop and DogeHub check); with `any`, else the game's own note
-    -- for it, else any scroll model out that u don't own, in case the game names it otherwise
+    -- below / above, -1000..2000 is out, as the snipe loop and DogeHub check); with `any`, else a model out under
+    -- another name with the same game name, else the game's own note for it (one that came after its spawn)
     local function outModel(model)
         return model ~= nil and hub.ScrollPart(model, model.Parent ~= workspace) ~= nil
     end
@@ -6245,16 +6242,24 @@ do
             if outModel(model) then return model end
         end
         if not any then return end
-        -- the game's own "<name> HAS SPAWNED" note for this server (GLOBALTIME.DOSPAWM, with its spot in pos): out
-        -- here even before its model has reached us
-        local notes = folders[2] and folders[2]:FindFirstChild("DOSPAWM")
-        local name = nameOf(code):lower()
-        for _, note in ipairs(notes and notes:GetChildren() or {}) do
-            if note:IsA("StringValue") and note.Value:lower():find(name, 1, true) then return note end
-        end
+        local name = nameOf(code)
         for _, folder in ipairs(folders) do
             for _, model in ipairs(folder:GetChildren()) do
-                if outModel(model) and not owned(model.Name) then return model end
+                if model.Name ~= code and outModel(model) and nameOf(model.Name) == name then return model end
+            end
+        end
+        -- the game's own "<name> HAS SPAWNED" note for this server (GLOBALTIME.DOSPAWM, with its spot in pos): out
+        -- here even before its model has reached us. Two moves can share a name (the Reaper Spirits: the notes
+        -- carry the game's name without the hub's "(Halloween)"), so only a note first seen after this spawn began
+        -- counts; a note there when u came in counts once
+        local notes = folders[2] and folders[2]:FindFirstChild("DOSPAWM")
+        local plain = name:gsub(" %(Halloween%)$", ""):lower()
+        local began = sniper.run.spawnedAt or -math.huge
+        for _, note in ipairs(notes and notes:GetChildren() or {}) do
+            if note:IsA("StringValue") and note.Value:lower():find(plain, 1, true) then
+                sniper.notesSeen[note] = sniper.notesSeen[note] or os.clock()
+                local seen = sniper.notesSeen[note]
+                if seen >= began - 5 or seen <= sniper.run.arrived + 5 then return note end
             end
         end
     end
@@ -6340,36 +6345,8 @@ do
         sniper.run.grabbed = true
         notify("Scroll sniper", nameOf(code) .. " got", "scroll-text", "success")
     end
-    -- Wait in da sky: 1000 studs up, held there (anchored), while a spawn is a while away; back where it was just
-    -- before it (and before any grab: the snipe loop calls hub.SkyDown)
-    function sniper.sky(up)
-        local root = rootPart()
-        if not root then return end
-        local run = sniper.run
-        if up and sniper.cfg.Sky and not hub.ScrollBusy and not hub.FarmBusy then
-            if not (run.ground and root.Anchored) then -- (again after something took it down)
-                run.ground = root.CFrame
-                root.CFrame = root.CFrame + Vector3.new(0, 1000, 0)
-                root.AssemblyLinearVelocity = Vector3.zero
-                root.Anchored = true
-            end
-        elseif run.ground then
-            root.Anchored = false
-            root.CFrame = run.ground
-            root.AssemblyLinearVelocity = Vector3.zero
-            run.ground = nil
-        end
-    end
-    function hub.SkyDown()
-        sniper.sky(false)
-    end
-    hubConnect(LocalPlayer.CharacterAdded, function() -- (a new character: the old one's spot means nothing)
-        sniper.run.ground = nil
-    end)
-    hub.Cleanup[#hub.Cleanup + 1] = hub.SkyDown
     function sniper.go(id, name, why)
         local run, c = sniper.run, sniper.cfg
-        sniper.sky(false)
         if run.target and owned(run.target) then return sniper.show("Already got " .. name .. ", not going") end
         if os.clock() - run.leftAt < 30 then return sniper.show(run.leaving) end -- a teleport is on its way
         local hop = why == "not in this server"
@@ -6380,6 +6357,16 @@ do
             return
         end
         local ok, err = hub.Maps.travel(id, true)
+        if not ok and not hub.Maps.hasPass() then
+            -- the Server Creator pass is free: the game's own buy prompt (as its Private button does), u press Buy
+            if os.clock() - (run.passAsked or -math.huge) > 30 then
+                run.passAsked = os.clock()
+                pcall(function()
+                    game:GetService("MarketplaceService"):PromptGamePassPurchase(LocalPlayer, 12005949)
+                end)
+            end
+            return sniper.show("Get da free Server Creator pass (press Buy), then it goes on")
+        end
         if not ok then return sniper.show("Can't go: " .. err) end
         if hop then c.Tries = c.Tries + 1 end -- (only a server it really went to counts)
         run.leftAt = os.clock()
@@ -6390,10 +6377,7 @@ do
     end
     loop("Scroll sniper", 2, function()
         local run, c = sniper.run, sniper.cfg
-        if not c.On then
-            sniper.sky(false)
-            return sniper.show(run.done or "Off")
-        end
+        if not c.On then return sniper.show(run.done or "Off") end
         if placeType ~= "map" then return sniper.show("Join a map first") end
         if not sniper.ready() then return sniper.show("Waiting for da scroll list") end
         local e, id, any, noClock = sniper.pick()
@@ -6409,20 +6393,17 @@ do
             if why.total < 40 or os.clock() - run.arrived < 60 then return sniper.show("Reading da scroll list...") end
             run.noneSince = run.noneSince or os.clock()
             if os.clock() - run.noneSince < 30 then return sniper.show(text) end
-            sniper.sky(false)
             run.done = text
             Window:SetFlag("sn_on", false)
             notify("Scroll sniper", text .. ", sniper off", "scroll-text", "success")
             return sniper.show(text)
         end
         run.noneSince = nil
-        if not e then
-            sniper.sky(true)
-            return sniper.show("Nothing due, waiting for da next round")
-        end
+        if not e then return sniper.show("Nothing due, waiting for da next round") end
         if run.target ~= e.code then
-            run.target, run.outSince = e.code, nil
+            run.target, run.outSince, run.noteSince = e.code, nil, nil
         end
+        run.spawnedAt = e.left and (os.clock() - (lifeOf(e.at) - e.left) * 60) or nil
         if c.Target ~= e.code then
             c.Target, c.Tries = e.code, 0
             sniper.save()
@@ -6430,37 +6411,45 @@ do
         local name = nameOf(e.code) .. " · " .. e.place
         if game.PlaceId ~= id then
             if e.left or e.wait <= c.Lead then return sniper.go(id, name) end
-            sniper.sky(true)
             return sniper.show("Next: " .. name .. " in " .. minutesText(e.wait))
         end
         if e.wait then
             if run.grabbed and c.NewServer and e.wait <= c.Lead then return sniper.go(id, name, "new server") end
-            sniper.sky(e.wait > 0.5)
             return sniper.show("Here, " .. name .. " in " .. minutesText(e.wait))
         end
         -- out now: the snipe loop grabs it; not in this server -> a new one at once (the game is loaded by now, see
         -- sniper.ready; 3 s only for one that has just come out, to reach us)
-        sniper.sky(false)
         local found = sniper.find(e.code, true)
         if found and found:IsA("ValueBase") then
             -- only the game's note: its model has not reached us (too far off), so to the spot the note gives (7 studs
             -- above, as the snipe loop); the model comes in there and the snipe loop takes it
-            local spot = found:FindFirstChild("pos")
-            local at = spot and spot.Value
-            local root = rootPart()
-            if typeof(at) == "CFrame" and root and (root.Position - at.Position).Magnitude > 60 then
-                tpTo(at + Vector3.new(0, 7, 0))
+            -- (the note can stay after the scroll is gone: no model there in 10 s -> not here after all)
+            run.noteSince = run.noteSince or os.clock()
+            if os.clock() - run.noteSince < 10 then
+                local spot = found:FindFirstChild("pos")
+                local at = spot and spot.Value
+                local root = rootPart()
+                if typeof(at) == "CFrame" and root and (root.Position - at.Position).Magnitude > 60 then
+                    tpTo(at + Vector3.new(0, 7, 0))
+                end
+                return sniper.show("Going to " .. name .. " (spawned here)")
             end
-            return sniper.show("Going to " .. name .. " (spawned here)")
+            found = nil
         end
-        if found then
-            return sniper.show("Grabbing " .. name .. (found.Name ~= e.code and (" (as " .. found.Name .. ")") or ""))
+        if hub.ScrollBusy then return sniper.show("Grabbing " .. name) end -- (the snipe loop is on one)
+        if found then return sniper.show("Grabbing " .. name) end
+        if os.clock() - (run.takenAt or -math.huge) < 5 then -- the snipe loop saw it go, not to u: someone else has it
+            run.takenAt = nil
+            return sniper.go(id, name, "taken by someone else")
         end
         run.outSince = run.outSince or os.clock()
         if os.clock() - run.outSince < 3 then return sniper.show("Looking for " .. name) end
         if e.left < sniper.needs() then return sniper.show("Not here, no time for another server: " .. name) end
         sniper.go(id, name, "not in this server")
     end)
+    function hub.ScrollTakenByOther()
+        sniper.run.takenAt = os.clock()
+    end
 end
 
 ----- Spin -----
@@ -7601,9 +7590,35 @@ do
         input:SendMouseButtonEvent(point.X, point.Y, 0, true, game, 1)
         input:SendMouseButtonEvent(point.X, point.Y, 0, false, game, 1)
     end
+    -- how many things u have unlocked: one more during a grab is the scroll (a weapon can sit in unlocked under
+    -- another name than its spawn's model)
+    local function unlockedCount()
+        local st = statz()
+        local u = st and st:FindFirstChild("unlocked")
+        return u and #u:GetChildren() or 0
+    end
+    -- the hub's own windows on or off: a real click on a spot under the hub lands on the hub, not the scroll
+    local function hubWindows(show, list)
+        if show then
+            for _, g in ipairs(list) do
+                if g.Parent then g.Enabled = true end
+            end
+            return {}
+        end
+        local holder = Window and Window.gui and Window.gui.Parent
+        for _, g in ipairs(holder and holder:GetChildren() or {}) do
+            if g:IsA("ScreenGui") and g.Enabled and g.Name:find("^QustahUI_") then
+                g.Enabled = false
+                list[#list + 1] = g
+            end
+        end
+        return list
+    end
+    local pausedUntil = -math.huge -- after a minute on one scroll: 5 s off it (farm and the rest get a turn)
     loop("Scroll snipe", 0.1, function()
         local on = hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper
         if not on or hub.FarmBusy or (hub.MentorBusy and hub.MentorBusy()) or inMission() then return end
+        if os.clock() < pausedUntil then return end
         for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
             local deep = folder ~= workspace -- (GLOBALTIME: every child, nested parts too, as DogeHub)
             for _, v in ipairs(folder:GetChildren()) do
@@ -7616,24 +7631,19 @@ do
                     if hasScroll(v.Name) then
                         ignored[v] = true
                     else
-                        if hub.SkyDown then hub.SkyDown() end
                         hub.ScrollBusy = true
                         local camera = workspace.CurrentCamera
                         local cameraBefore = camera and camera.CFrame -- (put back once done, error or not: clickOn turns it)
-                        -- the hub's own windows off while it clicks: a real click on a spot under the hub lands on
-                        -- the hub, not the scroll (put back once done, error or not)
-                        local hidden = {}
-                        local holder = Window and Window.gui and Window.gui.Parent
-                        for _, g in ipairs(holder and holder:GetChildren() or {}) do
-                            if g:IsA("ScreenGui") and g.Enabled and g.Name:find("^QustahUI_") then
-                                g.Enabled = false
-                                hidden[#hidden + 1] = g
-                            end
-                        end
+                        local hidden = {} -- (the hub's windows, back on once done, error or not)
+                        local name = (hub.ScrollName or tostring)(v.Name)
                         local ok, err = pcall(function()
                             -- as DogeHub: on it and clicking every frame until it is yours or gone (taken by anyone,
-                            -- despawned); no time cap, it keeps at it; one click right after the teleport can land before the server has u there
-                            local first, frames = true, 0
+                            -- despawned); after a minute it lets go for 5 s and comes back. One click right after
+                            -- the teleport can land before the server has u there
+                            local first, frames, started, before = true, 0, os.clock(), unlockedCount()
+                            local function got()
+                                return hasScroll(v.Name) or unlockedCount() > before
+                            end
                             while
                                 hub.Running
                                 and (hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper)
@@ -7642,16 +7652,17 @@ do
                                 and sh.Parent
                                 and hub.ScrollPart(v, deep) == sh
                             do
-                                if hasScroll(v.Name) then
-                                    ignored[v] = true
-                                    hub.LastGrab = v.Name
-                                    notify(
-                                        "Scroll snipe",
-                                        (hub.ScrollName or tostring)(v.Name) .. " collected",
-                                        "scroll",
-                                        "success"
-                                    )
+                                if got() then break end
+                                local spent = os.clock() - started
+                                if spent > 60 then
+                                    pausedUntil = os.clock() + 5
                                     break
+                                end
+                                -- the hub hidden 5 s, shown 1 s, so it can still be reached while this goes on
+                                if spent % 6 < 5 then
+                                    if #hidden == 0 then hidden = hubWindows(false, hidden) end
+                                elseif #hidden > 0 then
+                                    hidden = hubWindows(true, hidden)
                                 end
                                 -- 7 studs above it, not on it: the game's Char script notes a long teleport that lands
                                 -- within 5 studs of a scroll (or 50 of an NPC) and acts on two of them in 20 s; the
@@ -7666,25 +7677,33 @@ do
                                 first, frames = false, frames + 1
                                 task.wait()
                             end
-                            if hasScroll(v.Name) then
-                                ignored[v] = true
-                            elseif frames > 0 and not (v.Parent and sh.Parent and hub.ScrollPart(v, deep) == sh) then
-                                taken[v] = true
-                                notify(
-                                    "Scroll snipe",
-                                    (hub.ScrollName or tostring)(v.Name) .. " collected",
-                                    "scroll",
-                                    "success"
-                                )
+                            hidden = hubWindows(true, hidden) -- (back now: the wait below is not a click)
+                            local still = hub.Running
+                                and (hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper)
+                                and not inMission()
+                            local gone = still
+                                and frames > 0
+                                and not (v.Parent and sh.Parent and hub.ScrollPart(v, deep) == sh)
+                            if gone and not got() then -- (unlocked can come in a moment after the part goes)
+                                local waitUntil = os.clock() + 2
+                                while not got() and os.clock() < waitUntil do
+                                    task.wait(0.1)
+                                end
                             end
-                            local still = hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper
-                            if hub.Running and still and hub.ScrollSnipe.Spawn and not inMission() then toSpawn() end
+                            if got() then
+                                ignored[v] = true
+                                hub.LastGrab = v.Name
+                                notify("Scroll snipe", name .. " collected", "scroll", "success")
+                            elseif gone then
+                                taken[v] = true -- (left until the spawn is wholly gone)
+                                notify("Scroll snipe", name .. " taken by someone else", "scroll", "warning")
+                                if hub.ScrollTakenByOther then hub.ScrollTakenByOther() end
+                            end
+                            if still and hub.ScrollSnipe.Spawn and (gone or got()) then toSpawn() end
                         end)
                         hub.ScrollBusy = false
                         if cameraBefore and camera.Parent then camera.CFrame = cameraBefore end
-                        for _, g in ipairs(hidden) do
-                            g.Enabled = true
-                        end
+                        hubWindows(true, hidden)
                         if not ok then error(err, 0) end
                         return
                     end
