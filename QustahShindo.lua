@@ -4005,17 +4005,6 @@ do
     end
     -- To a map: a new private server of it (Server Creator pass) or a normal one, as the Arena menu does; the hub is
     -- queued to open again there. Returns false and why when it can't go.
-    -- Another public server of this map, not one in `seen` (job ids); false when the list has none
-    function hub.Maps.hop(seen)
-        local fresh = {}
-        for _, server in ipairs(fetchServers()) do
-            if not (seen and seen[server.id]) then fresh[#fresh + 1] = server end
-        end
-        if #fresh == 0 then return false end
-        queueHub()
-        TeleportService:TeleportToPlaceInstance(game.PlaceId, fresh[math.random(1, #fresh)].id, LocalPlayer)
-        return true
-    end
     function hub.Maps.travel(placeId, private)
         local ok, why = hub.Maps.canEnter(placeId)
         if not ok then return false, why end
@@ -6010,8 +5999,9 @@ do
 
     -- Sniper: goes after the next timed scroll u don't have (the filters in Settings apply) on its own. It skips the
     -- boss scrolls and the maps ur level (or the Dawn pass) doesn't open, leaves for the scroll's map a few minutes
-    -- before it spawns (a new private server of it, or a normal one) and grabs it with the snipe loop. Each server
-    -- rolls its own spawns: no scroll there once it is out -> another server of that map while there is time, up to
+    -- before it spawns (private servers only: a new one of that map, needs the Server Creator pass) and grabs it with
+    -- the snipe loop. Each server rolls its own spawns: no scroll there once it is out -> a new private server of that
+    -- map while there is time, up to
     -- Max servers, then that one is left for this spawn. When several are due at once, the map with the most of them
     -- comes first. After a grab, a next one on the same map is waited for here or in a new server (Same map). While
     -- waiting it can sit far up in the sky (as Panic TP) and comes down just before the spawn. The hub opens again
@@ -6019,7 +6009,6 @@ do
     sniper.file = "QustahShindo/sniper.json"
     sniper.cfg = {
         On = false,
-        Private = true,
         NewServer = true,
         Lead = 3,
         Dawn = false,
@@ -6031,7 +6020,6 @@ do
         Hops = 0,
         Last = "",
         Skip = {},
-        Seen = {}, -- the servers already looked in (job ids, the last 30)
     }
     sniper.run = { arrived = os.clock(), leftAt = -math.huge, grabbed = false, was = {} }
     sniper.loading = true -- until the saved state is put back (a settings profile may flip the flags first)
@@ -6050,11 +6038,6 @@ do
             if type(code) == "string" and v == true then skip[code] = true end
         end
         c.Skip = skip
-        local seen = {}
-        for _, id in ipairs(c.Seen) do
-            if type(id) == "string" then seen[#seen + 1] = id end
-        end
-        c.Seen = seen
     end)
     sniper.fromFile = table.clone(sniper.cfg)
     function sniper.save()
@@ -6072,13 +6055,13 @@ do
     end
     sniperTab:Toggle({
         Title = "Scroll sniper",
-        Desc = "Goes after da next scroll u don't have, server to server",
+        Desc = "Goes after da next scroll u don't have, private servers only",
         Flag = "sn_on",
         Default = sniper.cfg.On,
         Callback = function(v)
             local c = sniper.cfg
             if v and not c.On and not sniper.loading then -- a new session (not the one restored after a teleport)
-                c.Got, c.Hops, c.Last, c.Tries, c.Target, c.Skip, c.Seen = 0, 0, "", 0, "", {}, {}
+                c.Got, c.Hops, c.Last, c.Tries, c.Target, c.Skip = 0, 0, "", 0, "", {}
             end
             setting("On")(v)
             if v then sniper.run.done = false end
@@ -6089,15 +6072,6 @@ do
     sniper.status = sniperTab:Info({ Title = "Status", Value = "Off" })
     sniper.session = sniperTab:Info({ Title = "Session", Value = "" })
     sniperTab:Divider({ Title = "Servers" })
-    sniperTab:Dropdown({
-        Title = "Server",
-        Flag = "sn_server",
-        Default = sniper.cfg.Private and "Private server" or "Normal server",
-        Items = { "Private server", "Normal server" },
-        Callback = function(v)
-            setting("Private")(v == "Private server")
-        end,
-    })
     sniperTab:Dropdown({
         Title = "Same map next",
         Flag = "sn_same",
@@ -6145,7 +6119,6 @@ do
             sniper.cfg[k] = v
         end
         Window:SetFlag("sn_on", c.On)
-        Window:SetFlag("sn_server", c.Private and "Private server" or "Normal server")
         Window:SetFlag("sn_same", c.NewServer and "New server" or "Stay here")
         Window:SetFlag("sn_maxservers", c.MaxServers)
         Window:SetFlag("sn_lead", c.Lead)
@@ -6263,30 +6236,12 @@ do
             end
             c.Tries = c.Tries + 1
         end
-        -- another server of this map: a public one not looked in yet (ur private server of it is always da same one);
-        -- from another map: a private one, or a normal one when that is off, there is no pass, or the last private
-        -- one did not happen within 30 s
-        local failed = run.leftAt > -math.huge and run.private
-        local private = c.Private and hub.Maps.hasPass() and not failed and id ~= game.PlaceId
-        local ok, err
-        if id == game.PlaceId then
-            local seen = {}
-            for _, job in ipairs(c.Seen) do
-                seen[job] = true
-            end
-            ok = hub.Maps.hop(seen)
-        end
-        if not ok then
-            ok, err = hub.Maps.travel(id, private)
-        end
+        local ok, err = hub.Maps.travel(id, true)
         if not ok then return sniper.show("Can't go: " .. err) end
-        run.leftAt, run.private = os.clock(), private
+        run.leftAt = os.clock()
         c.Hops = c.Hops + 1
         sniper.save()
-        run.leaving = (why and (why .. ", ") or "")
-            .. "going to "
-            .. name
-            .. (private and " (private)" or (failed and " (private failed, normal)" or ""))
+        run.leaving = (why and (why .. ", ") or "") .. "new private server on " .. name
         sniper.show(run.leaving)
     end
     loop("Scroll sniper", 2, function()
@@ -6296,11 +6251,6 @@ do
             return sniper.show(run.done and "Done: all got" or "Off")
         end
         if placeType ~= "map" then return sniper.show("Join a map first") end
-        if not table.find(c.Seen, game.JobId) then
-            table.insert(c.Seen, game.JobId)
-            if #c.Seen > 30 then table.remove(c.Seen, 1) end
-            sniper.save()
-        end
         local e, id, any, noClock = sniper.pick()
         if noClock then return sniper.show("Waiting for da game's clock") end
         if not any then
