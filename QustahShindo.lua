@@ -4932,11 +4932,21 @@ do
             notify("Missions", "Requested daily and main mission rewards", "gift")
         end,
     })
+    -- toggles u turned on (Start at reset turns them on again for a new day); one the hub turns off once its daily
+    -- is done stays on this list
+    local dailyWanted, dailyAutoOff = {}, false
+    local bossByDaily = false -- Boss quest turned Boss farm on (and turns it off again)
+    local function stopDailyBoss()
+        if not bossByDaily then return end
+        bossByDaily = false
+        Window:SetFlag("farm_boss", false)
+    end
     for _, item in ipairs({
         { "M1", "Punches for da M1 daily", "dl_m1", "PunchD" },
         { "Rush", "Rushes for da rush daily", "dl_rush", "Rush" },
         { "Chi charge", "Charges chi for da daily", "dl_chi", "Chi" },
         { "Tree jumps", "Jumps for da tree daily", "dl_tree", "TreeD" },
+        { "Boss quest", "Runs boss farm till da boss daily is done", "dl_boss", "BossD" },
     }) do
         autoDailyCard:Toggle({
             Title = item[1],
@@ -4945,13 +4955,38 @@ do
             Default = false,
             Callback = function(v)
                 farm[item[4]] = v
+                if v then
+                    dailyWanted[item[3]] = true
+                elseif not dailyAutoOff then
+                    dailyWanted[item[3]] = nil
+                end
+                if item[4] == "BossD" and not v then stopDailyBoss() end
             end,
         })
     end
-    -- daily quest type -> Auto daily toggle (the boss daily has no toggle: it is only tracked)
+    local daily = { StartAtReset = true, NotifyDone = true }
+    autoDailyCard:Divider({ Title = "Schedule" })
+    autoDailyCard:Toggle({
+        Title = "Start at reset",
+        Desc = "Turns ur toggles back on when da day resets",
+        Flag = "dl_start",
+        Default = true,
+        Callback = function(v)
+            daily.StartAtReset = v
+        end,
+    })
+    autoDailyCard:Toggle({
+        Title = "Notify when all done",
+        Flag = "dl_notify",
+        Default = true,
+        Callback = function(v)
+            daily.NotifyDone = v
+        end,
+    })
+    -- daily quest type -> Auto daily toggle
     local dailyFlags =
-        { punch = "dl_m1", rush = "dl_rush", chakra = "dl_chi", treejump = "dl_tree", fightboss = "fightboss" }
-    local dailyState = { dl_m1 = "PunchD", dl_rush = "Rush", dl_chi = "Chi", dl_tree = "TreeD" } -- flag -> farm field
+        { punch = "dl_m1", rush = "dl_rush", chakra = "dl_chi", treejump = "dl_tree", fightboss = "dl_boss" }
+    local dailyState = { dl_m1 = "PunchD", dl_rush = "Rush", dl_chi = "Chi", dl_tree = "TreeD", dl_boss = "BossD" } -- flag -> farm field
     -- Daily Tracker: a bar per daily the game gave you (green once it is done)
     local trackerCard = DailyPage:Card({ Title = "Daily tracker", Icon = "list-checks", Side = "Right" })
     local trackerHead = trackerCard:HeaderText({ Text = "" })
@@ -4961,6 +4996,7 @@ do
     local lastAmount = {}
     local dailyDone, dailyTotal = 0, 0 -- every daily on the list (Auto daily status)
     local claimAt = setmetatable({}, { __mode = "k" })
+    local allDoneBefore = nil -- (nil until the first look: no "all done" notice for a day finished before the hub)
     loop("Daily schedule", 2, function()
         local st = statz()
         local m = st and st:FindFirstChild("mission")
@@ -5009,16 +5045,34 @@ do
                 lastAmount[i] = nil
             end
         end
-        if reset then table.clear(claimAt) end -- (a new day: claim again)
+        if reset then -- a new day: claim again, and turn ur toggles back on
+            table.clear(claimAt)
+            if daily.StartAtReset then
+                for flag in pairs(dailyWanted) do
+                    if not farm[dailyState[flag]] then Window:SetFlag(flag, true) end
+                end
+            end
+        end
         dailyDone, dailyTotal = 0, 0
         for _, group in pairs(groups) do
             dailyDone, dailyTotal = dailyDone + group.done, dailyTotal + group.total
         end
+        local allDone = dailyTotal > 0 and dailyDone >= dailyTotal
         trackerHead:Set(dailyTotal > 0 and string.format("%d / %d done", dailyDone, dailyTotal) or "")
-        trackerHead:SetColor(dailyTotal > 0 and dailyDone >= dailyTotal and "live" or "muted")
+        trackerHead:SetColor(allDone and "live" or "muted")
+        if allDone and allDoneBefore == false and daily.NotifyDone then notify("Daily", "All dailies done", "check") end
+        allDoneBefore = allDone
+        -- Boss quest: Boss farm runs while the boss daily is on the list and not done
+        local bossGroup = groups.dl_boss
+        if farm.BossD and bossGroup and bossGroup.done < bossGroup.total and not farm.Boss then
+            bossByDaily = true
+            Window:SetFlag("farm_boss", true)
+        end
         for flag, group in pairs(groups) do
             if dailyState[flag] and farm[dailyState[flag]] == true and group.total == group.done then
+                dailyAutoOff = true
                 Window:SetFlag(flag, false)
+                dailyAutoOff = false
             end
         end
     end)
@@ -7724,8 +7778,8 @@ do
         Icon = "arrow-left-right",
         Desc = "Pick type nd thing, choose a slot, then Apply",
     })
-    local typeDrops, slotSeg, applyGap = {}, nil, nil
-    -- only the chosen type's list; the slot row only for types with slots
+    local typeDrops, slotSeg, applyGap, buyButton = {}, nil, nil, nil
+    -- only the chosen type's list; the slot row only for types with slots; Buy style only for Style
     local function showKind(v)
         kind = v
         for name, dd in pairs(typeDrops) do
@@ -7733,6 +7787,7 @@ do
         end
         if slotSeg then slotSeg:SetVisible(kinds[v].slots > 1) end
         if applyGap then applyGap:SetVisible(kinds[v].slots == 1) end
+        if buyButton then buyButton:SetVisible(v == "Style") end
     end
     Pick:Segment({
         Title = "Type",
@@ -7765,8 +7820,8 @@ do
     })
     -- (Kenjutsu and Style have no slot row: a little room keeps Apply off the list above it)
     applyGap = Pick:Spacer(8)
-    showKind(kind)
-    Pick:Button({
+    local applyRow = Pick:Row({ Widths = { 2, 1 } })
+    applyRow:Button({
         Title = "Apply",
         Style = "Primary",
         Callback = function()
@@ -7787,6 +7842,40 @@ do
             refreshCurrent()
         end,
     })
+    -- Buy style: the game's own unlock (selectmartialstyle), paid in RELL Coins; an owned style is just equipped
+    buyButton = applyRow:Button({
+        Title = "Buy style",
+        Style = "Ghost",
+        Hold = 1,
+        Callback = function()
+            local code = need("style", "Buy style")
+            if not code then return end
+            local aj = ReplicatedStorage:FindFirstChild("alljutsu")
+            local styles = aj and aj:FindFirstChild("FIGHTINGSTYLES")
+            local style = styles and styles:FindFirstChild(code)
+            local st = statz()
+            if not (style and st) then
+                notify("Buy style", "Style not found", "triangle-alert", "warning")
+                return
+            end
+            local name = labelFor(code, style)
+            local unlocked = st:FindFirstChild("unlocked")
+            if unlocked and unlocked:FindFirstChild(code) then
+                fire("selectmartialstyle", style)
+                notify("Buy style", name .. " is already urs, equipped it", "check")
+                return
+            end
+            local price = style:FindFirstChild("spins") and tonumber(style.spins.Value)
+            local coins = st:FindFirstChild("spins") and tonumber(st.spins.Value)
+            if price and coins and coins < price then
+                notify("Buy style", ("Needs %d RC, u have %d"):format(price, coins), "triangle-alert", "warning")
+                return
+            end
+            fire("selectmartialstyle", style)
+            notify("Buy style", price and ("Bought %s for %d RC"):format(name, price) or ("Bought " .. name), "check")
+        end,
+    })
+    showKind(kind)
 
     local Now = Loadout:Card({ Title = "Current", Icon = "list", Side = "Right" })
     Now:HeaderButton({
