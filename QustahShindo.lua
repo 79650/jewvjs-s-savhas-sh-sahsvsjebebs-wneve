@@ -6213,22 +6213,23 @@ do
     end
     -- The game is all there (checked once per server): ur character, the unlocked list (what u own) and the spawn
     -- list, whose size has not changed for 5 s (after a teleport they come in bit by bit)
+    -- ready once the Spawns list itself is there (the same read as the Timed / Passed tables, the game's clock with
+    -- it) and has stayed the same size for 2 s, with the character and statz.unlocked in
     function sniper.ready()
         local run = sniper.run
         if run.ready then return true end
         local st = statz()
-        local g = timeFolder()
-        local list = g and g:FindFirstChild("clienttell")
-        if not (st and st:FindFirstChild("unlocked") and list and rootPart() and mainGui()) then
+        local timed, now, passed = readScrolls()
+        local size = #timed + #passed
+        if not (now and size > 0 and st and st:FindFirstChild("unlocked") and rootPart()) then
             run.listSize = nil
             return false
         end
-        local size = #list:GetChildren()
         if size ~= run.listSize then
             run.listSize, run.listSince = size, os.clock()
             return false
         end
-        run.ready = size >= 40 and os.clock() - run.listSince >= 5
+        run.ready = os.clock() - run.listSince >= 2
         return run.ready
     end
     -- the scroll in this server: the model named by its code, out in the map (the game keeps scroll models stored far
@@ -6394,7 +6395,7 @@ do
             return sniper.show(run.done or "Off")
         end
         if placeType ~= "map" then return sniper.show("Join a map first") end
-        if not sniper.ready() then return sniper.show("Waiting for da game to load") end
+        if not sniper.ready() then return sniper.show("Waiting for da scroll list") end
         local e, id, any, noClock = sniper.pick()
         if noClock then return sniper.show("Waiting for da game's clock") end
         if not any then
