@@ -4899,42 +4899,22 @@ do
             notify("Missions", "Requested daily and main mission rewards", "gift")
         end,
     })
-    autoDailyCard:Toggle({
-        Title = "M1",
-        Desc = "Punches for da M1 daily",
-        Flag = "dl_m1",
-        Default = false,
-        Callback = function(v)
-            farm.PunchD = v
-        end,
-    })
-    autoDailyCard:Toggle({
-        Title = "Rush",
-        Desc = "Rushes for da rush daily",
-        Flag = "dl_rush",
-        Default = false,
-        Callback = function(v)
-            farm.Rush = v
-        end,
-    })
-    autoDailyCard:Toggle({
-        Title = "Chi charge",
-        Desc = "Charges chi for da daily",
-        Flag = "dl_chi",
-        Default = false,
-        Callback = function(v)
-            farm.Chi = v
-        end,
-    })
-    autoDailyCard:Toggle({
-        Title = "Tree jumps",
-        Desc = "Jumps for da tree daily",
-        Flag = "dl_tree",
-        Default = false,
-        Callback = function(v)
-            farm.TreeD = v
-        end,
-    })
+    for _, item in ipairs({
+        { "M1", "Punches for da M1 daily", "dl_m1", "PunchD" },
+        { "Rush", "Rushes for da rush daily", "dl_rush", "Rush" },
+        { "Chi charge", "Charges chi for da daily", "dl_chi", "Chi" },
+        { "Tree jumps", "Jumps for da tree daily", "dl_tree", "TreeD" },
+    }) do
+        autoDailyCard:Toggle({
+            Title = item[1],
+            Desc = item[2],
+            Flag = item[3],
+            Default = false,
+            Callback = function(v)
+                farm[item[4]] = v
+            end,
+        })
+    end
     -- daily quest type -> Auto daily toggle (the boss daily has no toggle: it is only tracked)
     local dailyFlags =
         { punch = "dl_m1", rush = "dl_rush", chakra = "dl_chi", treejump = "dl_tree", fightboss = "fightboss" }
@@ -8622,33 +8602,21 @@ do
     end)
 
     local mechCard = mechPage:Card({ Title = "Mechanics", Icon = "wrench" })
-    mechCard:Toggle({
-        Title = "Anti freefall",
-        Desc = "No skydiving state",
-        Flag = "mc_freefall",
-        Default = false,
-        Callback = function(v)
-            setPassive("AntiFreeFall", v)
-        end,
-    })
-    mechCard:Toggle({
-        Title = "Anti mode fly",
-        Desc = "No mode flight",
-        Flag = "mc_modefly",
-        Default = false,
-        Callback = function(v)
-            setPassive("AntiModeFly", v)
-        end,
-    })
-    mechCard:Toggle({
-        Title = "Anti wall walk",
-        Desc = "No wall walkin",
-        Flag = "mc_wallwalk",
-        Default = false,
-        Callback = function(v)
-            setPassive("AntiWallWalk", v)
-        end,
-    })
+    for _, item in ipairs({
+        { "Anti freefall", "No skydiving state", "mc_freefall", "AntiFreeFall" },
+        { "Anti mode fly", "No mode flight", "mc_modefly", "AntiModeFly" },
+        { "Anti wall walk", "No wall walkin", "mc_wallwalk", "AntiWallWalk" },
+    }) do
+        mechCard:Toggle({
+            Title = item[1],
+            Desc = item[2],
+            Flag = item[3],
+            Default = false,
+            Callback = function(v)
+                setPassive(item[4], v)
+            end,
+        })
+    end
     pages.DefenseBlock:Toggle({
         Title = "Auto perfect block",
         Desc = "Blocks big hits (200K+) by itself",
