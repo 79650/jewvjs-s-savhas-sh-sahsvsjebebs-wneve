@@ -6283,17 +6283,16 @@ do
         sniper.sky(false)
         if run.target and owned(run.target) then return sniper.show("Already got " .. name .. ", not going") end
         if os.clock() - run.leftAt < 30 then return sniper.show(run.leaving) end -- a teleport is on its way
-        if why == "not in this server" then
-            if c.Tries >= c.MaxServers then
-                c.Skip[c.Target] = true
-                sniper.save()
-                notify("Scroll sniper", name .. ": not in " .. c.Tries .. " servers, skipped", "scroll-text", "warning")
-                return
-            end
-            c.Tries = c.Tries + 1
+        local hop = why == "not in this server"
+        if hop and c.Tries >= c.MaxServers then
+            c.Skip[c.Target] = true
+            sniper.save()
+            notify("Scroll sniper", name .. ": not in " .. c.Tries .. " servers, skipped", "scroll-text", "warning")
+            return
         end
         local ok, err = hub.Maps.travel(id, true)
         if not ok then return sniper.show("Can't go: " .. err) end
+        if hop then c.Tries = c.Tries + 1 end -- (only a server it really went to counts)
         run.leftAt = os.clock()
         c.LeftAt = os.time()
         sniper.save()
@@ -6350,11 +6349,12 @@ do
             sniper.sky(e.wait > 0.5)
             return sniper.show("Here, " .. name .. " in " .. minutesText(e.wait))
         end
-        -- out now: the snipe loop grabs it; not here a while after it came out (or after we came) -> next server
+        -- out now: the snipe loop grabs it; not in this server -> a new one at once (the game is loaded by now, see
+        -- sniper.ready; 3 s only for one that has just come out, to reach us)
         sniper.sky(false)
         if sniper.find(e.code) then return sniper.show("Grabbing " .. name) end
         run.outSince = run.outSince or os.clock()
-        if os.clock() - math.max(run.outSince, run.arrived) < 20 then return sniper.show("Looking for " .. name) end
+        if os.clock() - run.outSince < 3 then return sniper.show("Looking for " .. name) end
         if e.left < sniper.needs() then return sniper.show("Not here, no time for another server: " .. name) end
         sniper.go(id, name, "not in this server")
     end)
