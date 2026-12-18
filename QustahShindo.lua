@@ -7523,13 +7523,17 @@ do
                     if hasScroll(v.Name) then
                         ignored[v] = true
                     else
-                        tpTo(sh.CFrame)
-                        local cd = sh:FindFirstChildWhichIsA("ClickDetector")
-                        if cd and fireclickdetector then pcall(fireclickdetector, cd) end
-                        combat("mouse1", true)
                         hub.ScrollBusy = true
                         local ok, err = pcall(function()
-                            for _ = 1, 12 do
+                            -- on it and clicking again every try (as DogeHub does every frame): one click right after
+                            -- the teleport can land before the server has u there
+                            for try = 1, 12 do
+                                if sh.Parent then
+                                    tpTo(sh.CFrame)
+                                    local cd = sh:FindFirstChildWhichIsA("ClickDetector")
+                                    if cd and fireclickdetector then pcall(fireclickdetector, cd) end
+                                    if try == 1 then combat("mouse1", true) end
+                                end
                                 if
                                     not hub.Running
                                     or not (hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper)
