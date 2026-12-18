@@ -6145,7 +6145,7 @@ do
                 c.Tries, c.Target, c.Skip = 0, "", {}
             end
             setting("On")(v)
-            if v then sniper.run.done = nil end
+            if v then sniper.run.done, sniper.run.passCode = nil, nil end
             hub.ScrollSnipe.Sniper = v
             if v then queueHub() end
         end,
@@ -6358,14 +6358,16 @@ do
         end
         local ok, err = hub.Maps.travel(id, true)
         if not ok and not hub.Maps.hasPass() then
-            -- the Server Creator pass is free: the game's own buy prompt (as its Private button does), u press Buy
-            if os.clock() - (run.passAsked or -math.huge) > 30 then
-                run.passAsked = os.clock()
-                pcall(function()
-                    game:GetService("MarketplaceService"):PromptGamePassPurchase(LocalPlayer, 12005949)
+            -- the Server Creator pass comes free with the game's code (RELLGIFTsc!, in the Codes list): sent once,
+            -- then it goes on as soon as the pass is there
+            if not run.passCode then
+                run.passCode = "sending"
+                task.spawn(function()
+                    run.passCode = Codes.try("RELLGIFTsc!")
                 end)
             end
-            return sniper.show("Get da free Server Creator pass (press Buy), then it goes on")
+            if run.passCode == "sending" then return sniper.show("Entering da Server Creator code...") end
+            return sniper.show("No Server Creator pass (code " .. tostring(run.passCode) .. "), waiting for it")
         end
         if not ok then return sniper.show("Can't go: " .. err) end
         if hop then c.Tries = c.Tries + 1 end -- (only a server it really went to counts)
