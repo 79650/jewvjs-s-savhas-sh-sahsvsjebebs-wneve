@@ -3944,6 +3944,115 @@ do
         end,
     })
 
+    -- The RPG maps as the spawn list names them, with their place ids (the game's Arena menu:
+    -- Main.ingame.Menu.ArenaTab.List.<name>.place) and the level each asks for (the menu checks Tempest and Shindai
+    -- Valley; Dawn Hideout also needs the Dawn Membership pass). Shared with the Scrolls page.
+    hub.Maps = {
+        order = {
+            "Ember",
+            "Dunes",
+            "Haze",
+            "Nimbus",
+            "Obelisk",
+            "Blaze",
+            "Forest of Embers",
+            "Training Field",
+            "Great Narumaki Bridge",
+            "Mount Maki",
+            "Ryuji Cave",
+            "Shikai Forest",
+            "Jejunes",
+            "Vinland",
+            "Tempest",
+            "Shindai Valley",
+            "Dawn Hideout",
+        },
+        ids = {
+            ["Ember"] = 4601350214,
+            ["Dunes"] = 4601350394,
+            ["Dunes Village"] = 4601350394,
+            ["Haze"] = 4601350760,
+            ["Nimbus"] = 4601350656,
+            ["Obelisk"] = 4601350809,
+            ["Blaze"] = 6986372023,
+            ["Forest of Embers"] = 5447073001,
+            ["Training Field"] = 5431071837,
+            ["Training Fields"] = 5431071837,
+            ["Great Narumaki Bridge"] = 5451398863,
+            ["Narumaki Bridge"] = 5451398863,
+            ["Mount Maki"] = 5255237254,
+            ["Ryuji Cave"] = 5824792748,
+            ["Shikai Forest"] = 6602103757,
+            ["Jejunes"] = 7923764447,
+            ["Vinland"] = 5451405681,
+            ["Tempest"] = 6901575446,
+            ["Shindai Valley"] = 5451401540,
+            ["Dawn Hideout"] = 5431069982,
+        },
+        levels = { [6901575446] = 300, [5451401540] = 800, [5431069982] = 1000 },
+    }
+    function hub.Maps.hasPass()
+        local passes = LocalPlayer:FindFirstChild("gamepasses")
+        return passes ~= nil and passes:FindFirstChild("privateservers") ~= nil
+    end
+    -- whether ur level lets u in (true, or false and why)
+    function hub.Maps.canEnter(placeId)
+        local need = hub.Maps.levels[placeId]
+        local s = statz()
+        local lvl = s and s:FindFirstChild("lvl") and s.lvl:FindFirstChild("lvl")
+        if need and lvl and lvl.Value < need then return false, "Needs Lvl " .. need end
+        return true
+    end
+    -- To a map: a new private server of it (Server Creator pass) or a normal one, as the Arena menu does; the hub is
+    -- queued to open again there. Returns false and why when it can't go.
+    function hub.Maps.travel(placeId, private)
+        local ok, why = hub.Maps.canEnter(placeId)
+        if not ok then return false, why end
+        if private and not hub.Maps.hasPass() then return false, "No Server Creator pass" end
+        queueHub()
+        fire(private and "createprivateserver" or "rpgteleport", placeId)
+        return true
+    end
+
+    -- Private servers: open a new one of a map, join a friend's by its code, ur own code to share
+    local psCard = Server:Card({ Title = "Private server", Icon = "key", Desc = "Needs da Server Creator pass" })
+    local psMap = psCard:Dropdown({
+        Title = "Map",
+        Flag = "ps_map",
+        Default = "Ember",
+        Items = hub.Maps.order,
+    })
+    psCard:Button({
+        Title = "Open private server",
+        Hold = 0.75,
+        Callback = function()
+            local ok, why = hub.Maps.travel(hub.Maps.ids[psMap:Get()] or hub.Maps.ids.Ember, true)
+            notify("Private server", ok and "Opening..." or why, "key", not ok and "warning" or nil)
+        end,
+    })
+    psCard:ActionInput({
+        Placeholder = "Friend's code",
+        Button = "Join",
+        Validate = function(text)
+            if text == "" then return nil end
+            return #text >= 4, #text >= 4 and "Looks valid" or "Code is too short"
+        end,
+        Callback = function(code)
+            queueHub()
+            fire("teleporttoprivate", code)
+        end,
+    })
+    local function myCode()
+        local s = statz()
+        local v = s and s:FindFirstChild("ps") and s.ps:FindFirstChild("mycode")
+        local code = v and tostring(v.Value) or ""
+        return code ~= "" and code or "None"
+    end
+    local myCodeRow = psCard:Info({ Title = "My code", Value = myCode(), Copy = myCode })
+    cardLoop("Private server", psCard, 5, function()
+        myCodeRow:Set(myCode())
+    end)
+
     ----- Settings + startup -----
     Window:SetModule(
         "ESP",
@@ -5491,9 +5600,38 @@ do
         return true
     end
 
-    -- One wide card: the two lists and the settings as tabs
+    -- Sniper (filled in below): the boss scrolls (they only drop once the boss is down) are left out and marked in the
+    -- lists; one table, the main chunk is near Lua's 200 locals
+    local sniper = {
+        boss = {
+            tail1 = true,
+            tail2 = true,
+            tail3 = true,
+            tail4 = true,
+            tail5 = true,
+            tail6 = true,
+            tail7 = true,
+            tail8 = true,
+            tail9 = true,
+            rabbit = true,
+            santastand = true,
+            snakesummoning = true,
+            toadsummoning = true,
+            hawksummoning = true,
+            karmadunes = true,
+            karmaember = true,
+            karmahaze = true,
+            karmaobelisk = true,
+            karmanimbus = true,
+        },
+    }
+    local function listName(code)
+        return nameOf(code) .. (sniper.boss[code] and " (Boss)" or "")
+    end
+
+    -- One wide card: the two lists, the sniper and the settings as tabs
     local listCard = ScrollPage:Card({ Title = "Spawns", Icon = "scroll-text", Wide = true })
-    local listTabs = listCard:Tabs({ "Timed", "Passed", "Settings" })
+    local listTabs = listCard:Tabs({ "Timed", "Passed", "Sniper", "Settings" })
     local timeColumns = {
         "Item",
         { Title = "Place", Width = 0.22 },
@@ -5501,12 +5639,35 @@ do
         { Title = "Despawn", Width = 0.15 },
         { Title = "Rarity", Width = 0.1 },
     }
+    -- Join / Private: to the scroll's map, a normal server or a new private one
+    local function joinRow(private)
+        return function(row)
+            local ok, why = hub.Maps.travel(row.PlaceId, private)
+            notify("Scrolls", ok and ("Going to " .. row[2]) or why, "scroll-text", not ok and "warning" or nil)
+        end
+    end
     local timedList = listTabs.Timed:Table({
         Height = 300,
         Search = true,
         Sortable = false,
         Columns = timeColumns,
         Empty = "No more scrolls this round",
+        Actions = {
+            {
+                Title = "Join",
+                Callback = joinRow(false),
+                Show = function(row)
+                    return row.PlaceId ~= nil
+                end,
+            },
+            {
+                Title = "Private",
+                Callback = joinRow(true),
+                Show = function(row)
+                    return row.PlaceId ~= nil
+                end,
+            },
+        },
     })
     local passedList = listTabs.Passed:Table({
         Height = 300,
@@ -5600,7 +5761,7 @@ do
         },
     })
     -- (the snipe loop lives with the Shindo farm code below and reads hub.ScrollSnipe)
-    hub.ScrollSnipe = { On = false, Spawn = true }
+    hub.ScrollSnipe = { On = false, Spawn = true, Sniper = false } -- Sniper: on while the scroll sniper is
     settings:Divider({ Title = "Snipe" })
     settings:Toggle({
         Title = "Scroll snipe",
@@ -5828,7 +5989,7 @@ do
             local dot = e.left and "live" or ((e.wait or 99) <= 5 and "warning" or "muted")
             local spawn, despawn = timesOf(e)
             return {
-                nameOf(e.code),
+                listName(e.code),
                 e.place,
                 spawn,
                 despawn,
@@ -5836,12 +5997,13 @@ do
                 Dot = dot,
                 Info = requirementsOf(e.code),
                 Code = e.code,
+                PlaceId = hub.Maps and hub.Maps.ids[e.place],
             }
         end))
         passedList:SetItems(rows(passed, function(e)
             local spawn, despawn = timesOf(e)
             return {
-                nameOf(e.code),
+                listName(e.code),
                 e.place,
                 spawn,
                 despawn,
@@ -5871,6 +6033,159 @@ do
                 scrolls.Told[e.code] = nil -- (told again before its next spawn)
             end
         end
+    end)
+
+    -- Sniper: goes after the next timed scroll u don't have (the filters in Settings apply) on its own. It skips the
+    -- boss scrolls and the maps ur level (or the Dawn pass) doesn't open, leaves for the scroll's map a few minutes
+    -- before it spawns (a new private server of it, or a normal one) and grabs it with the snipe loop. Each server
+    -- rolls its own spawns: no scroll there once it is out -> another server of that map while there is time. After a
+    -- grab, a next one on the same map is waited for here or in a new server (Same map). The hub opens again after
+    -- each teleport; the settings are kept in a file so it goes on there.
+    sniper.file = "QustahShindo/sniper.json"
+    sniper.cfg = { On = false, Private = true, NewServer = true, Lead = 3, Dawn = false }
+    sniper.run = { arrived = os.clock(), leftAt = -math.huge, grabbed = false }
+    pcall(function()
+        if not (isfile and isfile(sniper.file)) then return end
+        local data = HttpService:JSONDecode(readfile(sniper.file))
+        for k, default in pairs(sniper.cfg) do
+            if type(data) == "table" and type(data[k]) == type(default) then sniper.cfg[k] = data[k] end
+        end
+        sniper.cfg.Lead = math.clamp(math.floor(sniper.cfg.Lead), 1, 10)
+    end)
+    function sniper.save()
+        pcall(function()
+            if makefolder and isfolder and not isfolder("QustahShindo") then makefolder("QustahShindo") end
+            if writefile then writefile(sniper.file, HttpService:JSONEncode(sniper.cfg)) end
+        end)
+    end
+    local sniperTab = listTabs.Sniper
+    local function setting(key)
+        return function(v)
+            sniper.cfg[key] = v
+            sniper.save()
+        end
+    end
+    sniperTab:Toggle({
+        Title = "Scroll sniper",
+        Desc = "Goes after da next scroll u don't have, server to server",
+        Flag = "sn_on",
+        Default = sniper.cfg.On,
+        Callback = function(v)
+            setting("On")(v)
+            hub.ScrollSnipe.Sniper = v
+            if v then queueHub() end
+        end,
+    })
+    sniper.status = sniperTab:Info({ Title = "Status", Value = "Off" })
+    sniperTab:Divider({ Title = "Servers" })
+    sniperTab:Dropdown({
+        Title = "Server",
+        Flag = "sn_server",
+        Default = sniper.cfg.Private and "Private server" or "Normal server",
+        Items = { "Private server", "Normal server" },
+        Callback = function(v)
+            setting("Private")(v == "Private server")
+        end,
+    })
+    sniperTab:Dropdown({
+        Title = "Same map next",
+        Flag = "sn_same",
+        Default = sniper.cfg.NewServer and "New server" or "Stay here",
+        Items = { "New server", "Stay here" },
+        Callback = function(v)
+            setting("NewServer")(v == "New server")
+        end,
+    })
+    sniperTab:Slider({
+        Title = "Leave before spawn",
+        Flag = "sn_lead",
+        Min = 1,
+        Max = 10,
+        Default = sniper.cfg.Lead,
+        Suffix = " min",
+        Callback = setting("Lead"),
+    })
+    sniperTab:Toggle({
+        Title = "Dawn Hideout access",
+        Desc = "Lvl 1000 nd da Dawn Membership pass",
+        Flag = "sn_dawn",
+        Default = sniper.cfg.Dawn,
+        Callback = setting("Dawn"),
+    })
+    hub.AfterAutoLoad = hub.AfterAutoLoad or {}
+    hub.AfterAutoLoad[#hub.AfterAutoLoad + 1] = function() -- the file wins over a settings profile
+        local c = sniper.cfg
+        Window:SetFlag("sn_on", c.On)
+        Window:SetFlag("sn_server", c.Private and "Private server" or "Normal server")
+        Window:SetFlag("sn_same", c.NewServer and "New server" or "Stay here")
+        Window:SetFlag("sn_lead", c.Lead)
+        Window:SetFlag("sn_dawn", c.Dawn)
+    end
+
+    function sniper.show(text)
+        sniper.status:Set(text)
+    end
+    -- the next scroll to go after (and its map's place id)
+    function sniper.pick()
+        for _, e in ipairs((readScrolls())) do
+            local id = hub.Maps and hub.Maps.ids[e.place]
+            if
+                not e.owned
+                and not sniper.boss[e.code]
+                and passes(e)
+                and id
+                and hub.Maps.canEnter(id)
+                and (id ~= hub.Maps.ids["Dawn Hideout"] or sniper.cfg.Dawn)
+                and (e.wait or (e.left or 0) >= 2) -- one about to go is not worth a teleport
+            then
+                return e, id
+            end
+        end
+    end
+    function sniper.find(code) -- the scroll in this server
+        for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
+            local model = folder:FindFirstChild(code)
+            if model and model:IsA("Model") and model:FindFirstChild("sh") then return model end
+        end
+    end
+    function sniper.go(id, name, why)
+        local run = sniper.run
+        if os.clock() - run.leftAt < 30 then return end -- a teleport is on its way
+        local private = sniper.cfg.Private and hub.Maps.hasPass()
+        local ok, err = hub.Maps.travel(id, private)
+        if not ok then return sniper.show("Can't go: " .. err) end
+        run.leftAt = os.clock()
+        sniper.show((why and (why .. ", ") or "") .. "going to " .. name .. (private and " (private)" or ""))
+    end
+    loop("Scroll sniper", 2, function()
+        local run = sniper.run
+        if not sniper.cfg.On then return sniper.show("Off") end
+        if placeType ~= "map" then return sniper.show("Join a map first") end
+        if run.target and owned(run.target) and not run.got then
+            run.got, run.grabbed = true, true
+            notify("Scroll sniper", nameOf(run.target) .. " got", "scroll-text", "success")
+        end
+        local e, id = sniper.pick()
+        if not e then return sniper.show("Nothing left to snipe (all got or filtered)") end
+        if run.target ~= e.code then
+            run.target, run.got, run.outSince = e.code, false, nil
+        end
+        local name = nameOf(e.code) .. " · " .. e.place
+        if game.PlaceId ~= id then
+            if e.left or e.wait <= sniper.cfg.Lead then return sniper.go(id, name) end
+            return sniper.show("Next: " .. name .. " in " .. minutesText(e.wait))
+        end
+        if e.wait then
+            if run.grabbed and sniper.cfg.NewServer and e.wait <= sniper.cfg.Lead then
+                return sniper.go(id, name, "new server")
+            end
+            return sniper.show("Here, " .. name .. " in " .. minutesText(e.wait))
+        end
+        -- out now: the snipe loop grabs it; not here a while after it came out (or after we came) -> next server
+        if sniper.find(e.code) then return sniper.show("Grabbing " .. name) end
+        run.outSince = run.outSince or os.clock()
+        if os.clock() - math.max(run.outSince, run.arrived) < 20 then return sniper.show("Looking for " .. name) end
+        sniper.go(id, name, "not in this server")
     end)
 end
 
@@ -6999,9 +7314,8 @@ do
         return u and (u:FindFirstChild(name) or u:FindFirstChild(name .. "scroll"))
     end
     loop("Scroll snipe", 0.3, function()
-        if not hub.ScrollSnipe.On or hub.FarmBusy or (hub.MentorBusy and hub.MentorBusy()) or inMission() then
-            return
-        end
+        local on = hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper
+        if not on or hub.FarmBusy or (hub.MentorBusy and hub.MentorBusy()) or inMission() then return end
         for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
             for _, v in ipairs(folder:GetChildren()) do
                 local sh = v:IsA("Model") and v:FindFirstChild("sh")
@@ -7023,7 +7337,13 @@ do
                         hub.ScrollBusy = true
                         local ok, err = pcall(function()
                             for _ = 1, 12 do
-                                if not hub.Running or not hub.ScrollSnipe.On or inMission() then return end
+                                if
+                                    not hub.Running
+                                    or not (hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper)
+                                    or inMission()
+                                then
+                                    return
+                                end
                                 if hasScroll(v.Name) then
                                     ignored[v] = true
                                     notify("Scroll snipe", v.Name .. " collected", "scroll", "success")
@@ -7033,9 +7353,8 @@ do
                                 task.wait(0.15)
                             end
                             retryAfter[v] = os.clock() + 3
-                            if hub.Running and hub.ScrollSnipe.On and hub.ScrollSnipe.Spawn and not inMission() then
-                                toSpawn()
-                            end
+                            local still = hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper
+                            if hub.Running and still and hub.ScrollSnipe.Spawn and not inMission() then toSpawn() end
                         end)
                         hub.ScrollBusy = false
                         if not ok then error(err, 0) end
