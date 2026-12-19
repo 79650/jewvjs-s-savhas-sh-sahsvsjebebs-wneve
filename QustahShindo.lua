@@ -1854,8 +1854,8 @@ do
     hubConnect(RunService.Stepped, function()
         if not hub.Running then return end
         local char = LocalPlayer.Character
-        -- (also while da scroll sniper is on: it lands in and around map parts)
-        local sniperOn = hub.ScrollSnipe and hub.ScrollSnipe.Sniper
+        -- (also while da scroll sniper is going to or grabbing a scroll: it lands in and around map parts)
+        local sniperOn = hub.ScrollSnipe and hub.ScrollSnipe.Sniper and (hub.ScrollBusy or hub.SniperMoving)
         if (settings.NoClip or sniperOn) and char then
             if NoClip.character ~= char then NoClip.bind(char) end
             for part in pairs(NoClip.parts) do
@@ -6240,6 +6240,7 @@ do
 
     function sniper.show(text)
         local run = sniper.run
+        hub.SniperMoving = text:find("^Going to") ~= nil or text:find("^Grabbing") ~= nil -- (noclip only then)
         if text ~= run.shown then
             run.shown, run.shownAt = text, os.clock()
         end
