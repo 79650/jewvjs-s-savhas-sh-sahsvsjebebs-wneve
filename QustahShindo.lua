@@ -5668,7 +5668,7 @@ do
 
     -- One wide card: the two lists, the sniper and the settings as tabs
     local listCard = ScrollPage:Card({ Title = "Spawns", Icon = "scroll-text", Wide = true })
-    local listTabs = listCard:Tabs({ "Timed", "Passed", "Sniper", "Settings" })
+    local listTabs, listTabSelect = listCard:Tabs({ "Timed", "Passed", "Sniper", "Settings" })
     local timeColumns = {
         "Item",
         { Title = "Place", Width = 0.22 },
@@ -6145,7 +6145,9 @@ do
                 c.Tries, c.Target, c.Skip = 0, "", {}
             end
             setting("On")(v)
-            if v then sniper.run.done, sniper.run.passCode = nil, nil end
+            if v then
+                sniper.run.done, sniper.run.passCode = nil, nil
+            end
             hub.ScrollSnipe.Sniper = v
             if v then queueHub() end
         end,
@@ -6202,6 +6204,17 @@ do
         sniper.cfg.On = c.On
         sniper.loading = false
         sniper.save()
+        -- after a hop with da sniper on: the hub opens on its tab, its status in sight (a normal start keeps the
+        -- window where it was)
+        if c.On then
+            task.defer(function()
+                pcall(function()
+                    Tabs.Farm:Select()
+                    ScrollPage:Select()
+                    listTabSelect:Select("Sniper")
+                end)
+            end)
+        end
     end
 
     function sniper.show(text)
