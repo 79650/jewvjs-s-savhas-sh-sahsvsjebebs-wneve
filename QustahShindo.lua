@@ -6471,6 +6471,12 @@ do
             sniper.save()
         end
         local name = nameOf(e.code) .. " · " .. e.place
+        -- the snipe loop is on a scroll here (this target or another one): no teleport, no hop, no pull to a note
+        -- spot until it is done
+        if hub.ScrollBusy then
+            local on = hub.ScrollGrabbing
+            return sniper.show("Grabbing " .. ((on == nil or on == e.code) and name or nameOf(on)))
+        end
         if game.PlaceId ~= id then
             if e.left or e.wait <= c.Lead then return sniper.go(id, name) end
             return sniper.show("Next: " .. name .. " in " .. minutesText(e.wait))
@@ -6498,7 +6504,6 @@ do
             end
             found = nil
         end
-        if hub.ScrollBusy then return sniper.show("Grabbing " .. name) end -- (the snipe loop is on one)
         if found then return sniper.show("Grabbing " .. name) end
         if os.clock() - (run.takenAt or -math.huge) < 5 then -- the snipe loop saw it go, not to u: someone else has it
             run.takenAt = nil
@@ -7744,7 +7749,7 @@ do
                     if hasScroll(v.Name) then
                         ignored[v] = true
                     else
-                        hub.ScrollBusy = true
+                        hub.ScrollBusy, hub.ScrollGrabbing = true, v.Name
                         local camera = workspace.CurrentCamera
                         -- (put back once done, error or not: clickOn moves it and makes it Scriptable)
                         local cameraBefore = camera and camera.CFrame
@@ -7816,7 +7821,7 @@ do
                             end
                             if still and hub.ScrollSnipe.Spawn and (gone or got()) then toSpawn() end
                         end)
-                        hub.ScrollBusy = false
+                        hub.ScrollBusy, hub.ScrollGrabbing = false, nil
                         if cameraBefore and camera.Parent then
                             camera.CameraType = cameraType
                             camera.CFrame = cameraBefore
