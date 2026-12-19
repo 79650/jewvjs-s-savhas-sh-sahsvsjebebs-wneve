@@ -6354,7 +6354,8 @@ do
         if not now then return nil, nil, true, true end -- (the game's clock is not there yet)
         local skip, was = sniper.cfg.Skip, sniper.run.was
         local first, firstId, any
-        local due, count, skippedOut = {}, {}, {}
+        local due, skippedOut, live = {}, {}, {} -- live: every one worth going for, by map
+
         local why = { total = 0 } -- why the others are left out (the reason when none is left)
         for _, list in ipairs({ timed, passed }) do
             for _, e in ipairs(list) do
@@ -6380,23 +6381,55 @@ do
                     if not first then
                         first, firstId = e, id
                     end
-                    if e.left or e.wait <= sniper.cfg.Lead then
-                        due[#due + 1] = { e = e, id = id }
-                        count[id] = (count[id] or 0) + 1
-                    end
+                    live[id] = live[id] or {}
+                    table.insert(live[id], e)
+                    if e.left or e.wait <= sniper.cfg.Lead then due[#due + 1] = { e = e, id = id } end
                 end
             end
         end
         for _, e in ipairs(passed) do
             if sniper.wanted(e) then any = true end
         end
-        -- most on one map first; on a tie the one gone soonest (a 15 min one before a 25 min one)
+        -- Where to go first, of the maps with one due now: the most it can get, as a route.
+        --   here: what that map gives if u go now and stay (out now, or out within 10 min: waited for there)
+        --   then: the best other map still worth it after that (its scrolls alive once u are done here nd got there)
+        -- On a tie: more due right now, then the one gone soonest (a 15 min one before a 25 min one).
+        local needs, horizon = sniper.needs(), math.max(sniper.cfg.Lead, 10)
+        local function stay(id)
+            local n, last = 0, 0
+            for _, e in ipairs(live[id] or {}) do
+                if e.left or e.wait <= horizon then
+                    n, last = n + 1, math.max(last, e.wait or 0)
+                end
+            end
+            return n, needs + last + 0.5 -- (scrolls nd minutes there, the teleport in included)
+        end
+        local value, dueCount = {}, {}
+        for _, d in ipairs(due) do
+            dueCount[d.id] = (dueCount[d.id] or 0) + 1
+        end
+        for id in pairs(dueCount) do
+            local here, spent = stay(id)
+            local after = 0
+            for other, list in pairs(live) do
+                if other ~= id then
+                    local n = 0
+                    for _, e in ipairs(list) do
+                        if sniper.endsIn(e) > spent + needs then n = n + 1 end
+                    end
+                    after = math.max(after, n)
+                end
+            end
+            value[id] = here + after
+        end
         local best
         for _, d in ipairs(due) do
+            local a, b = d.id, best and best.id
             if
                 not best
-                or count[d.id] > count[best.id]
-                or (count[d.id] == count[best.id] and sniper.endsIn(d.e) < sniper.endsIn(best.e))
+                or value[a] > value[b]
+                or (value[a] == value[b] and dueCount[a] > dueCount[b])
+                or (value[a] == value[b] and dueCount[a] == dueCount[b] and sniper.endsIn(d.e) < sniper.endsIn(best.e))
             then
                 best = d
             end
