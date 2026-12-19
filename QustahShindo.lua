@@ -7645,11 +7645,15 @@ do
     -- The game's camera script puts a Custom camera back every frame, before the sent click is read: the click's ray
     -- then starts from wherever it was (zoomed out, behind a wall) and misses. So the camera is Scriptable while it
     -- grabs, set beside the scroll (not on ur character, 7 studs above it) looking straight at it.
-    local function clickOn(part)
+    local function aimAt(part) -- (every frame while it grabs: the camera stays locked on the scroll)
         local cam = workspace.CurrentCamera
-        local input = game:GetService("VirtualInputManager")
         if cam.CameraType ~= Enum.CameraType.Scriptable then cam.CameraType = Enum.CameraType.Scriptable end
         cam.CFrame = CFrame.lookAt(part.Position + Vector3.new(6, 3, 0), part.Position)
+        return cam
+    end
+    local function clickOn(part)
+        local cam = aimAt(part)
+        local input = game:GetService("VirtualInputManager")
         local point, onScreen = cam:WorldToViewportPoint(part.Position)
         if not onScreen then return end
         input:SendMouseMoveEvent(point.X, point.Y, game)
@@ -7671,9 +7675,16 @@ do
             end
             return {}
         end
-        local holder = Window and Window.gui and Window.gui.Parent
-        for _, g in ipairs(holder and holder:GetChildren() or {}) do
-            if g:IsA("ScreenGui") and g.Enabled and g.Name:find("^QustahUI_") then
+        -- (by reference: with a protected gui parent the lib names its ScreenGuis with random GUIDs)
+        local lib = Window and Window.Lib
+        local notes = lib and lib._notifyHolder
+        for _, g in ipairs({
+            Window and Window.gui or false,
+            Window and Window._backdrop or false,
+            notes and notes.Parent or false,
+            lib and lib._pillGui or false,
+        }) do
+            if typeof(g) == "Instance" and g:IsA("ScreenGui") and g.Enabled then
                 g.Enabled = false
                 list[#list + 1] = g
             end
@@ -7773,7 +7784,11 @@ do
                                 if first then combat("mouse1", true) end
                                 -- and a real click on it, as a player does (camera turned onto it, the mouse sent
                                 -- there): for executors whose fireclickdetector does not reach the server
-                                if frames % 6 == 0 then pcall(clickOn, sh) end
+                                if frames % 6 == 0 then
+                                    pcall(clickOn, sh)
+                                else
+                                    pcall(aimAt, sh)
+                                end
                                 first, frames = false, frames + 1
                                 task.wait()
                             end
