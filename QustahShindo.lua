@@ -6305,12 +6305,12 @@ do
     -- once; it is grabbed before leaving). Of the ones out now or due within Leave before spawn, the map with the
     -- most of them wins (the first of the list on it); else the first of the list (out now, then the soonest).
     -- Also says whether any wanted one is left at all, this round or the next.
-    function sniper.pick()
+    function sniper.pick(again)
         local timed, now, passed = readScrolls()
         if not now then return nil, nil, true, true end -- (the game's clock is not there yet)
         local skip, was = sniper.cfg.Skip, sniper.run.was
         local first, firstId, any
-        local due, count = {}, {}
+        local due, count, skippedOut = {}, {}, {}
         local why = { total = 0 } -- why the others are left out (the reason when none is left)
         for _, list in ipairs({ timed, passed }) do
             for _, e in ipairs(list) do
@@ -6329,6 +6329,7 @@ do
             if skip[e.code] and not e.left then skip[e.code] = nil end -- its spawn is over: may be tried next time
             local id = sniper.wanted(e)
             if id then any = true end
+            if id and skip[e.code] and (e.left or 0) >= sniper.needs() then skippedOut[#skippedOut + 1] = e.code end
             if id and not skip[e.code] then
                 if e.left and id == game.PlaceId and sniper.find(e.code) then return e, id, true end
                 if e.wait or (e.left or 0) >= sniper.needs() then -- one about to go is not worth a teleport
@@ -6357,6 +6358,17 @@ do
             end
         end
         if best then return best.e, best.id, true end
+        -- every one out now has had its servers but there is still time: round again from the first (better than
+        -- waiting for the next spawn)
+        if #skippedOut > 0 and not again then
+            for _, code in ipairs(skippedOut) do
+                skip[code] = nil
+            end
+            sniper.cfg.Tries, sniper.cfg.Target = 0, ""
+            sniper.save()
+            notify("Scroll sniper", "All skipped, still time: trying em again", "scroll-text")
+            return sniper.pick(true)
+        end
         return first, firstId, any
     end
     function sniper.got(code)
