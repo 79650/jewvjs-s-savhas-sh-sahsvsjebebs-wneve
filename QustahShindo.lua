@@ -5276,7 +5276,7 @@ do
     end)
 end
 
------ Farm › Spawns, Sniper -----
+----- Farm › Scrolls -----
 -- Timed scrolls: the moves of the game's own Sub Abilities and Weapons menus (Main.ingame.Menu.JutsuTab / WeaponsTab
 -- .<code>, in PlayerGui or ReplicatedStorage); bloodline stages and the rest are left out. The game keeps each scroll's spawn in
 -- workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM and once PM), location and rarity; only the
@@ -5291,9 +5291,7 @@ end
 -- (its loop sits with the Shindo farm code below); the game's clock and how many u own sit in the title row. The "!"
 -- shows what a move needs (alljutsu.<code>.stats / Story).
 do
-    -- two Farm pages: the lists (with the settings) and the sniper
-    local ScrollPage = Tabs.Farm:Page("Spawns")
-    local SniperPage = Tabs.Farm:Page("Sniper")
+    local ScrollPage = Tabs.Farm:Page("Scrolls")
     local scrolls = {
         HideOwned = true,
         Notify = false,
@@ -5670,9 +5668,9 @@ do
         return nameOf(code) .. (sniper.boss[code] and " (Boss)" or "")
     end
 
-    -- One wide card: the two lists and the settings as tabs
+    -- One wide card: the two lists, the sniper and the settings as tabs
     local listCard = ScrollPage:Card({ Title = "Spawns", Icon = "scroll-text", Wide = true })
-    local listTabs = listCard:Tabs({ "Timed", "Passed", "Settings" })
+    local listTabs, listTabSelect = listCard:Tabs({ "Timed", "Passed", "Sniper", "Settings" })
     local timeColumns = {
         "Item",
         { Title = "Place", Width = 0.22 },
@@ -6133,7 +6131,7 @@ do
             )
         end
     end
-    local sniperTab = SniperPage:Card({ Title = "Sniper", Icon = "radar" })
+    local sniperTab = listTabs.Sniper
     local function setting(key)
         return function(v)
             sniper.cfg[key] = v
@@ -6159,7 +6157,7 @@ do
         end,
     })
     sniper.status = sniperTab:Info({ Title = "Status", Value = "Off" })
-    sniperTab = SniperPage:Card({ Title = "Route", Icon = "navigation" })
+    sniperTab:Divider({ Title = "Route" })
     sniperTab:Segment({
         Title = "Same map next",
         Style = "Track",
@@ -6216,7 +6214,8 @@ do
             task.defer(function()
                 pcall(function()
                     Tabs.Farm:Select()
-                    SniperPage:Select()
+                    ScrollPage:Select()
+                    listTabSelect:Select("Sniper")
                 end)
             end)
         end
