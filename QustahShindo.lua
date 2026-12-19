@@ -6220,6 +6220,9 @@ do
         Window:SetFlag("sn_lead", c.Lead)
         Window:SetFlag("sn_dawn", c.Dawn)
         sniper.cfg.On = c.On
+        -- (the snipe loop runs on this one: setting the flag to the value it already has does not call the toggle
+        -- back, so after a teleport it stayed off and the sniper only ever went to the scroll, never grabbed it)
+        hub.ScrollSnipe.Sniper = c.On
         sniper.loading = false
         sniper.save()
         -- after a hop with da sniper on: the hub opens on its tab, its status in sight (a normal start keeps the
@@ -6289,10 +6292,12 @@ do
         return model ~= nil and hub.ScrollPart(model, model.Parent ~= workspace) ~= nil
     end
     function sniper.find(code, any)
+        -- (the stored copy and the one out in the map share the name: every child is looked at, not the first)
         local folders = { workspace, workspace:FindFirstChild("GLOBALTIME") }
         for _, folder in ipairs(folders) do
-            local model = folder:FindFirstChild(code)
-            if outModel(model) then return model end
+            for _, model in ipairs(folder:GetChildren()) do
+                if model.Name == code and outModel(model) then return model end
+            end
         end
         if not any then return end
         local name = nameOf(code)
