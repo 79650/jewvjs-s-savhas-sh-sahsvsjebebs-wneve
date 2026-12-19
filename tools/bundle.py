@@ -265,9 +265,19 @@ def main():
     shindo = re.sub(r'local shindoFiles =\s*"[^"]+"\n', "", shindo, count=1)
 
     bundles = {"QustahShindo.lua": shindo}
-    for name in ("QustahTargetAssist.lua", "QustahMinigames.lua"):
+    # Minigames carries Target Assist (run in its place): both load the lib, so both copies of that block are swapped
+    for name in ("QustahMinigames.lua",):
         src = virtualize_off(read(os.path.join(SCRIPTS, name)), name)
-        bundles[name] = replace_region(src, "local libSources = {", "local Lib = loadLib()", "local Lib = " + embedded(lib), name)
+        swapped = 0
+        while "local libSources = {" in src:
+            start = src.index("local libSources = {")
+            stop = src.index("local Lib = loadLib()", start) + len("local Lib = loadLib()")
+            src = src[:start] + "local Lib = bundledLib" + src[stop:]
+            swapped += 1
+        if swapped != 2:
+            raise SystemExit("[%s] lib blocks: %d, expected 2 (Minigames nd Target Assist)" % (name, swapped))
+        first, rest = src.split("\n", 1)  # (one copy for both, under da title line)
+        bundles[name] = first + "\nlocal bundledLib = " + embedded(lib) + "\n" + rest
 
     for name, src in bundles.items():
         if "raw.githubusercontent.com/79650/gwanjkcdsjawbdnjascdas-ui-lib/refs/heads/main/qustah-ui-lib/dist" in src:
