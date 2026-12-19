@@ -5292,10 +5292,9 @@ end
 -- (its loop sits with the Shindo farm code below); the game's clock and how many u own sit in the title row. The "!"
 -- shows what a move needs (alljutsu.<code>.stats / Story).
 do
-    -- its own tab: the lists, the sniper and the settings as pages (not in the main menu: no scrolls there)
+    -- its own tab: the lists (with the settings) and the sniper as pages (not in the main menu: no scrolls there)
     local ScrollPage = Tabs.Scrolls:Page("Spawns")
     local SniperPage = Tabs.Scrolls:Page("Sniper")
-    local SettingsPage = Tabs.Scrolls:Page("Settings")
     if placeType == "menu" then Tabs.Scrolls:SetHidden(true) end
     local scrolls = {
         HideOwned = true,
@@ -5673,9 +5672,9 @@ do
         return nameOf(code) .. (sniper.boss[code] and " (Boss)" or "")
     end
 
-    -- One wide card: the two lists as tabs
+    -- One wide card: the two lists and the settings as tabs
     local listCard = ScrollPage:Card({ Title = "Spawns", Icon = "scroll-text", Wide = true })
-    local listTabs = listCard:Tabs({ "Timed", "Passed" })
+    local listTabs = listCard:Tabs({ "Timed", "Passed", "Settings" })
     local timeColumns = {
         "Item",
         { Title = "Place", Width = 0.22 },
@@ -5714,10 +5713,11 @@ do
         Empty = "Nothing passed yet this round",
     })
 
-    -- Settings page, a card each: Filters, Times, Snipe (Teleport to spawn after only while it is on), Menu; the
-    -- game's clock and the owned count sit in the Spawns card's title row
-    local settings = SettingsPage:Card({ Title = "Filters", Icon = "sliders-horizontal" })
+    -- Settings in sections: Filters, Times, Snipe (Teleport to spawn after only while it is on), Menu; the game's
+    -- clock and the owned count sit in the card's title row
+    local settings = listTabs.Settings
     local refreshLists
+    settings:Divider({ Title = "Filters" })
     settings:Dropdown({
         Title = "Rarity",
         Flag = "sc_rarity",
@@ -5766,7 +5766,7 @@ do
             if refreshLists then refreshLists() end
         end,
     })
-    settings = SettingsPage:Card({ Title = "Times", Icon = "clock" })
+    settings:Divider({ Title = "Times" })
     settings:Toggle({
         Title = "My time",
         Desc = "Spawn and despawn in ur own clock instead of EST",
@@ -5798,7 +5798,7 @@ do
     })
     -- (the snipe loop lives with the Shindo farm code below and reads hub.ScrollSnipe)
     hub.ScrollSnipe = { On = false, Spawn = true, Sniper = false } -- Sniper: on while the scroll sniper is
-    settings = SettingsPage:Card({ Title = "Snipe", Icon = "crosshair" })
+    settings:Divider({ Title = "Snipe" })
     settings:Toggle({
         Title = "Scroll snipe",
         Desc = "Grabs scrolls on ur map da moment they spawn",
@@ -5956,7 +5956,7 @@ do
         end
     end
     local controlOn = true -- (the toggle's default)
-    settings = SettingsPage:Card({ Title = "Menu", Icon = "menu" })
+    settings:Divider({ Title = "Menu" })
     settings:Toggle({
         Title = "Kendo Arts in menu",
         Desc = "Shows da hidden Control moves under [Kendo-Arts]",
