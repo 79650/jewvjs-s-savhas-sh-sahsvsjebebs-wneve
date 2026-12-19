@@ -1084,6 +1084,7 @@ end
 
 local Tabs = {
     Farm = Window:Tab({ Title = "Farm", Icon = "sack" }),
+    Scrolls = Window:Tab({ Title = "Scrolls", Icon = "scroll-text" }),
     Spin = placeType == "menu" and Window:Tab({ Title = "Spin", Icon = "cards-playing" }) or nil, -- spins only work in the main menu
     Combat = Window:Tab({ Title = "Combat", Icon = "fist", Compact = true }),
     Visuals = Window:Tab({ Title = "Visuals", Icon = "eye-solid" }),
@@ -5276,7 +5277,7 @@ do
     end)
 end
 
------ Farm › Scrolls -----
+----- Scrolls -----
 -- Timed scrolls: the moves of the game's own Sub Abilities and Weapons menus (Main.ingame.Menu.JutsuTab / WeaponsTab
 -- .<code>, in PlayerGui or ReplicatedStorage); bloodline stages and the rest are left out. The game keeps each scroll's spawn in
 -- workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM and once PM), location and rarity; only the
@@ -5291,7 +5292,11 @@ end
 -- (its loop sits with the Shindo farm code below); the game's clock and how many u own sit in the title row. The "!"
 -- shows what a move needs (alljutsu.<code>.stats / Story).
 do
-    local ScrollPage = Tabs.Farm:Page("Scrolls")
+    -- its own tab: the lists, the sniper and the settings as pages (not in the main menu: no scrolls there)
+    local ScrollPage = Tabs.Scrolls:Page("Spawns")
+    local SniperPage = Tabs.Scrolls:Page("Sniper")
+    local SettingsPage = Tabs.Scrolls:Page("Settings")
+    if placeType == "menu" then Tabs.Scrolls:SetHidden(true) end
     local scrolls = {
         HideOwned = true,
         Notify = false,
@@ -5668,9 +5673,9 @@ do
         return nameOf(code) .. (sniper.boss[code] and " (Boss)" or "")
     end
 
-    -- One wide card: the two lists, the sniper and the settings as tabs
+    -- One wide card: the two lists as tabs
     local listCard = ScrollPage:Card({ Title = "Spawns", Icon = "scroll-text", Wide = true })
-    local listTabs, listTabSelect = listCard:Tabs({ "Timed", "Passed", "Sniper", "Settings" })
+    local listTabs = listCard:Tabs({ "Timed", "Passed" })
     local timeColumns = {
         "Item",
         { Title = "Place", Width = 0.22 },
@@ -5709,11 +5714,10 @@ do
         Empty = "Nothing passed yet this round",
     })
 
-    -- Settings in sections: Filters, Times, Snipe (Teleport to spawn after only while it is on), Menu; the game's
-    -- clock and the owned count sit in the card's title row
-    local settings = listTabs.Settings
+    -- Settings page, a card each: Filters, Times, Snipe (Teleport to spawn after only while it is on), Menu; the
+    -- game's clock and the owned count sit in the Spawns card's title row
+    local settings = SettingsPage:Card({ Title = "Filters", Icon = "sliders-horizontal" })
     local refreshLists
-    settings:Divider({ Title = "Filters" })
     settings:Dropdown({
         Title = "Rarity",
         Flag = "sc_rarity",
@@ -5762,7 +5766,7 @@ do
             if refreshLists then refreshLists() end
         end,
     })
-    settings:Divider({ Title = "Times" })
+    settings = SettingsPage:Card({ Title = "Times", Icon = "clock" })
     settings:Toggle({
         Title = "My time",
         Desc = "Spawn and despawn in ur own clock instead of EST",
@@ -5794,7 +5798,7 @@ do
     })
     -- (the snipe loop lives with the Shindo farm code below and reads hub.ScrollSnipe)
     hub.ScrollSnipe = { On = false, Spawn = true, Sniper = false } -- Sniper: on while the scroll sniper is
-    settings:Divider({ Title = "Snipe" })
+    settings = SettingsPage:Card({ Title = "Snipe", Icon = "crosshair" })
     settings:Toggle({
         Title = "Scroll snipe",
         Desc = "Grabs scrolls on ur map da moment they spawn",
@@ -5952,7 +5956,7 @@ do
         end
     end
     local controlOn = true -- (the toggle's default)
-    settings:Divider({ Title = "Menu" })
+    settings = SettingsPage:Card({ Title = "Menu", Icon = "menu" })
     settings:Toggle({
         Title = "Kendo Arts in menu",
         Desc = "Shows da hidden Control moves under [Kendo-Arts]",
@@ -6129,7 +6133,7 @@ do
             )
         end
     end
-    local sniperTab = listTabs.Sniper
+    local sniperTab = SniperPage:Card({ Title = "Sniper", Icon = "radar" })
     local function setting(key)
         return function(v)
             sniper.cfg[key] = v
@@ -6155,7 +6159,7 @@ do
         end,
     })
     sniper.status = sniperTab:Info({ Title = "Status", Value = "Off" })
-    sniperTab:Divider({ Title = "Route" })
+    sniperTab = SniperPage:Card({ Title = "Route", Icon = "navigation" })
     sniperTab:Segment({
         Title = "Same map next",
         Style = "Track",
@@ -6208,12 +6212,11 @@ do
         sniper.save()
         -- after a hop with da sniper on: the hub opens on its tab, its status in sight (a normal start keeps the
         -- window where it was)
-        if c.On then
+        if c.On and placeType ~= "menu" then
             task.defer(function()
                 pcall(function()
-                    Tabs.Farm:Select()
-                    ScrollPage:Select()
-                    listTabSelect:Select("Sniper")
+                    Tabs.Scrolls:Select()
+                    SniperPage:Select()
                 end)
             end)
         end
