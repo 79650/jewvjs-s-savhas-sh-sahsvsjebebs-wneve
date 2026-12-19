@@ -5678,6 +5678,7 @@ do
             karmanimbus = true,
         },
     }
+    hub.ScrollBoss = sniper.boss -- (the snipe loop leaves these alone: a boss is fought, not clicked)
     local function listName(code)
         return nameOf(code) .. (sniper.boss[code] and " (Boss)" or "")
     end
@@ -7732,9 +7733,12 @@ do
         local gt = workspace:FindFirstChild("GLOBALTIME")
         local notes = gt and gt:FindFirstChild("DOSPAWM")
         local spots = {}
+        local boss = hub.ScrollBoss or {}
         for _, note in ipairs(notes and notes:GetChildren() or {}) do
             local pos = note:FindFirstChild("pos")
-            if pos and typeof(pos.Value) == "CFrame" then spots[#spots + 1] = pos.Value.Position end
+            if pos and typeof(pos.Value) == "CFrame" and not boss[note.Name] then
+                spots[#spots + 1] = pos.Value.Position
+            end
         end
         if #spots == 0 then return nearNotes end
         -- every clickable part within 40 studs of a note, however it sits in the map (its own ClickDetector or its
@@ -7783,7 +7787,9 @@ do
             local inGlobal = folder ~= workspace -- (GLOBALTIME: every child, nested parts too, as DogeHub)
             for _, v in ipairs(folder:GetChildren()) do
                 local deep = inGlobal
-                local sh = not ignored[v] and (byNote[v] or (hub.ScrollPart and hub.ScrollPart(v, deep)))
+                local boss = hub.ScrollBoss and hub.ScrollBoss[v.Name]
+                local sh = not ignored[v] and not boss and (byNote[v] or (hub.ScrollPart and hub.ScrollPart(v, deep)))
+                if sh and v:FindFirstChildWhichIsA("Humanoid", true) then sh = nil end -- (a boss or NPC: never clicked)
                 if taken[v] then
                     if not sh then taken[v] = nil end
                     sh = nil
