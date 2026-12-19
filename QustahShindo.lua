@@ -6224,6 +6224,7 @@ do
         -- (the snipe loop runs on this one: setting the flag to the value it already has does not call the toggle
         -- back, so after a teleport it stayed off and the sniper only ever went to the scroll, never grabbed it)
         hub.ScrollSnipe.Sniper = c.On
+        if c.On then queueHub() end -- (as the toggle does: back after a kick, a rejoin or the game's own teleport)
         sniper.loading = false
         sniper.save()
         -- after a hop with da sniper on: the hub opens on its tab, its status in sight (a normal start keeps the
@@ -7697,9 +7698,25 @@ do
         return u and #u:GetChildren() or 0
     end
     -- the hub's own windows on or off: a real click on a spot under the hub lands on the hub, not the scroll
+    -- what a grab has taken over (the hub's windows hidden, the camera held): given back if the hub is unloaded
+    -- in the middle of one
+    local hiddenNow, cameraHeld = {}, nil
+    hub.Cleanup[#hub.Cleanup + 1] = function()
+        for g in pairs(hiddenNow) do
+            if g.Parent then g.Enabled = true end
+        end
+        table.clear(hiddenNow)
+        local held = cameraHeld
+        cameraHeld = nil
+        if held and held.camera.Parent then
+            held.camera.CameraType = held.type
+            held.camera.CFrame = held.cframe
+        end
+    end
     local function hubWindows(show, list)
         if show then
             for _, g in ipairs(list) do
+                hiddenNow[g] = nil
                 if g.Parent then g.Enabled = true end
             end
             return {}
@@ -7715,6 +7732,7 @@ do
         }) do
             if typeof(g) == "Instance" and g:IsA("ScreenGui") and g.Enabled then
                 g.Enabled = false
+                hiddenNow[g] = true
                 list[#list + 1] = g
             end
         end
@@ -7803,6 +7821,7 @@ do
                         -- (put back once done, error or not: clickOn moves it and makes it Scriptable)
                         local cameraBefore = camera and camera.CFrame
                         local cameraType = camera and camera.CameraType
+                        if camera then cameraHeld = { camera = camera, type = cameraType, cframe = cameraBefore } end
                         local hidden = {} -- (the hub's windows, back on once done, error or not)
                         local name = (hub.ScrollName or tostring)(v.Name)
                         local ok, err = pcall(function()
@@ -7872,6 +7891,7 @@ do
                         end)
                         hub.ScrollBusy, hub.ScrollGrabbing = false, nil
                         if cameraBefore and camera.Parent then
+                            cameraHeld = nil
                             camera.CameraType = cameraType
                             camera.CFrame = cameraBefore
                         end
