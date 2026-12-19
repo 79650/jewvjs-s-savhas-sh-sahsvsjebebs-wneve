@@ -6097,7 +6097,7 @@ do
         NewServer = true,
         Lead = 1,
         Dawn = false,
-        MaxServers = 10,
+        MaxServers = 5,
         Target = "",
         Tries = 0,
         Skip = {},
