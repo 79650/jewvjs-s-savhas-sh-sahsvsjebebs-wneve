@@ -6084,9 +6084,9 @@ do
     sniper.cfg = {
         On = false,
         NewServer = true,
-        Lead = 3,
+        Lead = 1,
         Dawn = false,
-        MaxServers = 5,
+        MaxServers = 10,
         Target = "",
         Tries = 0,
         Skip = {},
