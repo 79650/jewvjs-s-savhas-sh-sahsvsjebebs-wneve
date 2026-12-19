@@ -6091,6 +6091,7 @@ do
         Tries = 0,
         Skip = {},
         Travel = 60, -- seconds a teleport takes here (an average of the last ones)
+        Load = 10, -- seconds from the hub open to da scroll list read (an average too)
         LeftAt = 0, -- os.time() of the last teleport, to time it once the hub is open again
     }
     sniper.run = { arrived = os.clock(), leftAt = -math.huge, grabbed = false, was = {} }
@@ -6107,6 +6108,7 @@ do
         c.Lead = math.clamp(math.floor(c.Lead), 1, 10)
         c.MaxServers = math.clamp(math.floor(c.MaxServers), 1, 15)
         c.Travel = math.clamp(c.Travel, 10, 300)
+        c.Load = math.clamp(tonumber(c.Load) or 10, 0, 180)
         -- timed: from the teleport to the hub open again (only a sane one, ten minutes or less)
         local took = c.LeftAt > 0 and os.time() - c.LeftAt
         if took and took >= 5 and took <= 600 then c.Travel = math.floor(c.Travel * 0.6 + took * 0.4 + 0.5) end
@@ -6223,7 +6225,22 @@ do
     end
 
     function sniper.show(text)
+        local run = sniper.run
+        if text ~= run.shown then
+            run.shown, run.shownAt = text, os.clock()
+        end
         sniper.status:Set(text)
+    end
+    -- a status that should change within 2 min; one still up after that is a stuck server (waiting for the next
+    -- spawn, grabbing, a pass or code, none left are not)
+    local stuckStates = { "Going to", "Looking for", "Reading", "Waiting for da", "Not here", "new private server" }
+    function sniper.stuck()
+        local run = sniper.run
+        if not (run.shown and run.shownAt and os.clock() - run.shownAt > 120) then return false end
+        for _, start in ipairs(stuckStates) do
+            if run.shown:find(start, 1, true) then return true end
+        end
+        return false
     end
     -- ready once the Spawns list itself is there (the same read as the Timed / Passed tables, the game's clock with
     -- it) and has stayed the same size for 2 s, with the character and statz.unlocked in
@@ -6245,6 +6262,13 @@ do
             return false
         end
         run.ready = os.clock() - run.listSince >= 2
+        if run.ready then -- (how long da game took to load here: timed into needs)
+            local took = os.clock() - run.arrived
+            if took <= 180 then
+                sniper.cfg.Load = math.floor(sniper.cfg.Load * 0.6 + took * 0.4 + 0.5)
+                sniper.save()
+            end
+        end
         return run.ready
     end
     -- the scroll in this server: the model named by its code, out in the map (the game keeps scroll models stored far
@@ -6282,8 +6306,9 @@ do
         end
     end
     -- minutes a scroll must still stay for a teleport there to make sense: the teleport (as timed) and 30 s to grab
+    -- minutes a scroll must still have to be worth a server: da teleport, da game's load here, 30 s to grab it
     function sniper.needs()
-        return (sniper.cfg.Travel + 30) / 60
+        return (sniper.cfg.Travel + sniper.cfg.Load + 30) / 60
     end
     -- minutes until a scroll is gone (out now or coming)
     function sniper.endsIn(e)
@@ -6411,6 +6436,13 @@ do
         local run, c = sniper.run, sniper.cfg
         if not c.On then return sniper.show(run.done or "Off") end
         if placeType ~= "map" then return sniper.show("Join a map first") end
+        -- the same status for 2 min where it should move on: a new server of the target's map (not one of its tries)
+        if sniper.stuck() then
+            local was = run.shown
+            run.shownAt = os.clock()
+            notify("Scroll sniper", 'Stuck on "' .. was .. '" for 2 min, new server', "scroll-text", "warning")
+            return sniper.go(run.targetId or game.PlaceId, run.target and nameOf(run.target) or "dis map", "stuck")
+        end
         if not sniper.ready() then return sniper.show("Waiting for da scroll list") end
         local e, id, any, noClock = sniper.pick()
         if noClock then return sniper.show("Waiting for da game's clock") end
@@ -6432,6 +6464,7 @@ do
         end
         run.noneSince = nil
         if not e then return sniper.show("Nothing due, waiting for da next round") end
+        run.targetId = id
         if run.target ~= e.code then
             run.target, run.outSince, run.noteSince = e.code, nil, nil
         end
