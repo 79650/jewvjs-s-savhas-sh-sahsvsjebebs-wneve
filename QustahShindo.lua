@@ -7642,10 +7642,14 @@ do
         return u and (u:FindFirstChild(name) or u:FindFirstChild(name .. "scroll"))
     end
     -- a player's click on a part: the camera turned onto it, then the mouse moved there and pressed (VirtualInputManager)
+    -- The game's camera script puts a Custom camera back every frame, before the sent click is read: the click's ray
+    -- then starts from wherever it was (zoomed out, behind a wall) and misses. So the camera is Scriptable while it
+    -- grabs, set beside the scroll (not on ur character, 7 studs above it) looking straight at it.
     local function clickOn(part)
         local cam = workspace.CurrentCamera
         local input = game:GetService("VirtualInputManager")
-        cam.CFrame = CFrame.lookAt(cam.CFrame.Position, part.Position)
+        if cam.CameraType ~= Enum.CameraType.Scriptable then cam.CameraType = Enum.CameraType.Scriptable end
+        cam.CFrame = CFrame.lookAt(part.Position + Vector3.new(6, 3, 0), part.Position)
         local point, onScreen = cam:WorldToViewportPoint(part.Position)
         if not onScreen then return end
         input:SendMouseMoveEvent(point.X, point.Y, game)
@@ -7731,7 +7735,9 @@ do
                     else
                         hub.ScrollBusy = true
                         local camera = workspace.CurrentCamera
-                        local cameraBefore = camera and camera.CFrame -- (put back once done, error or not: clickOn turns it)
+                        -- (put back once done, error or not: clickOn moves it and makes it Scriptable)
+                        local cameraBefore = camera and camera.CFrame
+                        local cameraType = camera and camera.CameraType
                         local hidden = {} -- (the hub's windows, back on once done, error or not)
                         local name = (hub.ScrollName or tostring)(v.Name)
                         local ok, err = pcall(function()
@@ -7796,7 +7802,10 @@ do
                             if still and hub.ScrollSnipe.Spawn and (gone or got()) then toSpawn() end
                         end)
                         hub.ScrollBusy = false
-                        if cameraBefore and camera.Parent then camera.CFrame = cameraBefore end
+                        if cameraBefore and camera.Parent then
+                            camera.CameraType = cameraType
+                            camera.CFrame = cameraBefore
+                        end
                         hubWindows(true, hidden)
                         if not ok then error(err, 0) end
                         return
