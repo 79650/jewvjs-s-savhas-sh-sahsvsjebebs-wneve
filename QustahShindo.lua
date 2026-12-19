@@ -1840,7 +1840,9 @@ do
     hubConnect(RunService.Stepped, function()
         if not hub.Running then return end
         local char = LocalPlayer.Character
-        if settings.NoClip and char then
+        -- (also while da scroll sniper is on: it lands in and around map parts)
+        local sniperOn = hub.ScrollSnipe and hub.ScrollSnipe.Sniper
+        if (settings.NoClip or sniperOn) and char then
             if NoClip.character ~= char then NoClip.bind(char) end
             for part in pairs(NoClip.parts) do
                 if part.CanCollide then
@@ -6438,9 +6440,9 @@ do
         if found and found:IsA("ValueBase") then
             -- only the game's note: its model has not reached us (too far off), so to the spot the note gives (7 studs
             -- above, as the snipe loop); the model comes in there and the snipe loop takes it
-            -- (the note can stay after the scroll is gone: no model there in 10 s -> not here after all)
+            -- (the note can stay after the scroll is gone: no model there in 20 s (it streams in once u are there) -> not here after all)
             run.noteSince = run.noteSince or os.clock()
-            if os.clock() - run.noteSince < 10 then
+            if os.clock() - run.noteSince < 20 then
                 local spot = found:FindFirstChild("pos")
                 local at = spot and spot.Value
                 local root = rootPart()
@@ -7629,14 +7631,50 @@ do
         end
         return list
     end
-    local pausedUntil = -math.huge -- after a minute on one scroll: 5 s off it (farm and the rest get a turn)
+    -- Spots of the game's own "HAS SPAWNED" notes (GLOBALTIME.DOSPAWM.<note>.pos), for a spawn built outside
+    -- GLOBALTIME / without an "sh": anything clickable under a workspace child near one counts. Looked up every 2 s
+    -- (a deep search of the map), and never under a character or NPC (they have ClickDetectors too)
+    local nearNotes, nearNotesAt = {}, -math.huge
+    local function noteSpawns()
+        if os.clock() - nearNotesAt < 2 then return nearNotes end
+        nearNotes, nearNotesAt = {}, os.clock()
+        local gt = workspace:FindFirstChild("GLOBALTIME")
+        local notes = gt and gt:FindFirstChild("DOSPAWM")
+        local spots = {}
+        for _, note in ipairs(notes and notes:GetChildren() or {}) do
+            local pos = note:FindFirstChild("pos")
+            if pos and typeof(pos.Value) == "CFrame" then spots[#spots + 1] = pos.Value.Position end
+        end
+        if #spots == 0 then return nearNotes end
+        for _, v in ipairs(workspace:GetChildren()) do
+            if
+                v ~= gt
+                and (v:IsA("Model") or v:IsA("Folder"))
+                and not v:FindFirstChildWhichIsA("Humanoid", true)
+                and not (v:IsA("Model") and v:FindFirstChild("sh"))
+            then
+                local cd = v:FindFirstChildWhichIsA("ClickDetector", true)
+                local part = cd and cd.Parent
+                if part and part:IsA("BasePart") then
+                    for _, at in ipairs(spots) do
+                        if (part.Position - at).Magnitude < 40 then
+                            nearNotes[v] = part
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        return nearNotes
+    end
     loop("Scroll snipe", 0.1, function()
         local on = hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper
         if not on or hub.FarmBusy or (hub.MentorBusy and hub.MentorBusy()) or inMission() then return end
-        if os.clock() < pausedUntil then return end
+        local byNote = noteSpawns()
         for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
-            local deep = folder ~= workspace -- (GLOBALTIME: every child, nested parts too, as DogeHub)
+            local inGlobal = folder ~= workspace -- (GLOBALTIME: every child, nested parts too, as DogeHub)
             for _, v in ipairs(folder:GetChildren()) do
+                local deep = inGlobal or byNote[v] ~= nil
                 local sh = not ignored[v] and hub.ScrollPart and hub.ScrollPart(v, deep)
                 if taken[v] then
                     if not sh then taken[v] = nil end
@@ -7653,8 +7691,8 @@ do
                         local name = (hub.ScrollName or tostring)(v.Name)
                         local ok, err = pcall(function()
                             -- as DogeHub: on it and clicking every frame until it is yours or gone (taken by anyone,
-                            -- despawned); after a minute it lets go for 5 s and comes back. One click right after
-                            -- the teleport can land before the server has u there
+                            -- despawned), however long: yours is told by unlocked. One click right after the teleport
+                            -- can land before the server has u there
                             local first, frames, started, before = true, 0, os.clock(), unlockedCount()
                             local function got()
                                 return hasScroll(v.Name) or unlockedCount() > before
@@ -7669,10 +7707,6 @@ do
                             do
                                 if got() then break end
                                 local spent = os.clock() - started
-                                if spent > 60 then
-                                    pausedUntil = os.clock() + 5
-                                    break
-                                end
                                 -- the hub hidden 5 s, shown 1 s, so it can still be reached while this goes on
                                 if spent % 6 < 5 then
                                     if #hidden == 0 then hidden = hubWindows(false, hidden) end
