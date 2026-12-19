@@ -1084,7 +1084,6 @@ end
 
 local Tabs = {
     Farm = Window:Tab({ Title = "Farm", Icon = "sack" }),
-    Scrolls = Window:Tab({ Title = "Scrolls", Icon = "scroll-text" }),
     Spin = placeType == "menu" and Window:Tab({ Title = "Spin", Icon = "cards-playing" }) or nil, -- spins only work in the main menu
     Combat = Window:Tab({ Title = "Combat", Icon = "fist", Compact = true }),
     Visuals = Window:Tab({ Title = "Visuals", Icon = "eye-solid" }),
@@ -5277,7 +5276,7 @@ do
     end)
 end
 
------ Scrolls -----
+----- Farm › Spawns, Sniper -----
 -- Timed scrolls: the moves of the game's own Sub Abilities and Weapons menus (Main.ingame.Menu.JutsuTab / WeaponsTab
 -- .<code>, in PlayerGui or ReplicatedStorage); bloodline stages and the rest are left out. The game keeps each scroll's spawn in
 -- workspace.GLOBALTIME.clienttell.<code>: its time (Value "hh:mm", once AM and once PM), location and rarity; only the
@@ -5292,10 +5291,9 @@ end
 -- (its loop sits with the Shindo farm code below); the game's clock and how many u own sit in the title row. The "!"
 -- shows what a move needs (alljutsu.<code>.stats / Story).
 do
-    -- its own tab: the lists (with the settings) and the sniper as pages (not in the main menu: no scrolls there)
-    local ScrollPage = Tabs.Scrolls:Page("Spawns")
-    local SniperPage = Tabs.Scrolls:Page("Sniper")
-    if placeType == "menu" then Tabs.Scrolls:SetHidden(true) end
+    -- two Farm pages: the lists (with the settings) and the sniper
+    local ScrollPage = Tabs.Farm:Page("Spawns")
+    local SniperPage = Tabs.Farm:Page("Sniper")
     local scrolls = {
         HideOwned = true,
         Notify = false,
@@ -6217,7 +6215,7 @@ do
         if c.On and placeType ~= "menu" then
             task.defer(function()
                 pcall(function()
-                    Tabs.Scrolls:Select()
+                    Tabs.Farm:Select()
                     SniperPage:Select()
                 end)
             end)
