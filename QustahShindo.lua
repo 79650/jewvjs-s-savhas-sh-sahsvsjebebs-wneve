@@ -436,6 +436,20 @@ end
 local Window, unloadThis
 -- Hub loops: all of them stop on Unload, an error in one iteration does not kill the loop, and errors are reported to Settings › Info.
 local hub = { Running = true, Conns = {}, Cleanup = {} }
+-- One step toward cf, at most 150 studs (true once there): the game's Char script notes every move over 200
+-- studs in one go that lands near a scroll or an NPC, and acts on two of them in 20 s; a step a frame stays under
+-- it (as a run, just quick)
+function hub.StepTo(cf)
+    local r = rootPart()
+    if not (r and cf) then return false end
+    local offset = cf.Position - r.Position
+    if offset.Magnitude <= 150 then
+        r.CFrame = cf
+        return true
+    end
+    r.CFrame = cf.Rotation + r.Position + offset.Unit * 150
+    return false
+end
 local function hubError(tag, err, context)
     local now, message = os.clock(), tostring(err)
     hub.ErrorRecords = hub.ErrorRecords or {}
@@ -6498,7 +6512,10 @@ do
                 local at = spot and spot.Value
                 local root = rootPart()
                 if typeof(at) == "CFrame" and root and (root.Position - at.Position).Magnitude > 60 then
-                    tpTo(at + Vector3.new(0, 7, 0))
+                    for _ = 1, 200 do -- (a step a frame, see hub.StepTo)
+                        if hub.StepTo(at + Vector3.new(0, 7, 0)) then break end
+                        task.wait()
+                    end
                 end
                 return sniper.show("Going to " .. name .. " (spawned here)")
             end
@@ -7700,6 +7717,9 @@ do
     -- GLOBALTIME / without an "sh": anything clickable under a workspace child near one counts. Looked up every 2 s
     -- (a deep search of the map), and never under a character or NPC (they have ClickDetectors too)
     local nearNotes, nearNotesAt = {}, -math.huge
+    local function partOut(part) -- (still there and out in the map: -1000..2000, stored copies sit outside)
+        return part.Parent ~= nil and part.Position.Y > -1000 and part.Position.Y < 2000
+    end
     local function noteSpawns()
         if os.clock() - nearNotesAt < 2 then return nearNotes end
         nearNotes, nearNotesAt = {}, os.clock()
@@ -7711,20 +7731,37 @@ do
             if pos and typeof(pos.Value) == "CFrame" then spots[#spots + 1] = pos.Value.Position end
         end
         if #spots == 0 then return nearNotes end
-        for _, v in ipairs(workspace:GetChildren()) do
-            if
-                v ~= gt
-                and (v:IsA("Model") or v:IsA("Folder"))
-                and not v:FindFirstChildWhichIsA("Humanoid", true)
-                and not (v:IsA("Model") and v:FindFirstChild("sh"))
-            then
-                local cd = v:FindFirstChildWhichIsA("ClickDetector", true)
-                local part = cd and cd.Parent
-                if part and part:IsA("BasePart") then
-                    for _, at in ipairs(spots) do
-                        if (part.Position - at).Magnitude < 40 then
-                            nearNotes[v] = part
-                            break
+        -- every clickable part within 40 studs of a note, however it sits in the map (its own ClickDetector or its
+        -- model's), keyed by its top-level workspace child; never one under a character or NPC
+        local function take(part)
+            if not part:IsA("BasePart") or part:IsDescendantOf(gt) then return end
+            local cd = part:FindFirstChildWhichIsA("ClickDetector")
+                or (part.Parent and part.Parent:FindFirstChildWhichIsA("ClickDetector"))
+            if not cd then return end
+            local top = part
+            while top.Parent and top.Parent ~= workspace do
+                top = top.Parent
+            end
+            if top.Parent ~= workspace or nearNotes[top] then return end
+            local model = part:FindFirstAncestorWhichIsA("Model")
+            if model and model:FindFirstChildWhichIsA("Humanoid") then return end
+            nearNotes[top] = part
+        end
+        local ok = pcall(function()
+            for _, at in ipairs(spots) do
+                for _, part in ipairs(workspace:GetPartBoundsInRadius(at, 40)) do
+                    take(part)
+                end
+            end
+        end)
+        if not ok then -- (no spatial query: the workspace children one by one)
+            for _, v in ipairs(workspace:GetChildren()) do
+                if v ~= gt and not v:FindFirstChildWhichIsA("Humanoid", true) then
+                    local cd = v:FindFirstChildWhichIsA("ClickDetector", true)
+                    local part = cd and cd.Parent
+                    if part and part:IsA("BasePart") then
+                        for _, at in ipairs(spots) do
+                            if (part.Position - at).Magnitude < 40 then take(part) end
                         end
                     end
                 end
@@ -7739,8 +7776,8 @@ do
         for _, folder in ipairs({ workspace, workspace:FindFirstChild("GLOBALTIME") }) do
             local inGlobal = folder ~= workspace -- (GLOBALTIME: every child, nested parts too, as DogeHub)
             for _, v in ipairs(folder:GetChildren()) do
-                local deep = inGlobal or byNote[v] ~= nil
-                local sh = not ignored[v] and hub.ScrollPart and hub.ScrollPart(v, deep)
+                local deep = inGlobal
+                local sh = not ignored[v] and (byNote[v] or (hub.ScrollPart and hub.ScrollPart(v, deep)))
                 if taken[v] then
                     if not sh then taken[v] = nil end
                     sh = nil
@@ -7770,7 +7807,7 @@ do
                                 and not inMission()
                                 and v.Parent
                                 and sh.Parent
-                                and hub.ScrollPart(v, deep) == sh
+                                and partOut(sh)
                             do
                                 if got() then break end
                                 local spent = os.clock() - started
@@ -7783,27 +7820,27 @@ do
                                 -- 7 studs above it, not on it: the game's Char script notes a long teleport that lands
                                 -- within 5 studs of a scroll (or 50 of an NPC) and acts on two of them in 20 s; the
                                 -- click still reaches it from there
-                                tpTo(sh.CFrame + Vector3.new(0, 7, 0))
-                                local cd = sh:FindFirstChildWhichIsA("ClickDetector")
-                                if cd and fireclickdetector then pcall(fireclickdetector, cd, 0) end
-                                if first then combat("mouse1", true) end
-                                -- and a real click on it, as a player does (camera turned onto it, the mouse sent
-                                -- there): for executors whose fireclickdetector does not reach the server
-                                if frames % 6 == 0 then
-                                    pcall(clickOn, sh)
-                                else
-                                    pcall(aimAt, sh)
+                                if hub.StepTo(sh.CFrame + Vector3.new(0, 7, 0)) then -- (on the way: no click from afar)
+                                    local cd = sh:FindFirstChildWhichIsA("ClickDetector")
+                                        or (sh.Parent and sh.Parent:FindFirstChildWhichIsA("ClickDetector"))
+                                    if cd and fireclickdetector then pcall(fireclickdetector, cd, 0) end
+                                    if first then combat("mouse1", true) end
+                                    -- and a real click on it, as a player does (camera turned onto it, the mouse sent
+                                    -- there): for executors whose fireclickdetector does not reach the server
+                                    if frames % 6 == 0 then
+                                        pcall(clickOn, sh)
+                                    else
+                                        pcall(aimAt, sh)
+                                    end
+                                    first, frames = false, frames + 1
                                 end
-                                first, frames = false, frames + 1
                                 task.wait()
                             end
                             hidden = hubWindows(true, hidden) -- (back now: the wait below is not a click)
                             local still = hub.Running
                                 and (hub.ScrollSnipe.On or hub.ScrollSnipe.Sniper)
                                 and not inMission()
-                            local gone = still
-                                and frames > 0
-                                and not (v.Parent and sh.Parent and hub.ScrollPart(v, deep) == sh)
+                            local gone = still and frames > 0 and not (v.Parent and partOut(sh))
                             if gone and not got() then -- (unlocked can come in a moment after the part goes)
                                 local waitUntil = os.clock() + 2
                                 while not got() and os.clock() < waitUntil do
