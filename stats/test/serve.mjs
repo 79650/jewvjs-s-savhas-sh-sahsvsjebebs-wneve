@@ -2,13 +2,13 @@
 import http from "node:http";
 import { makeD1 } from "./d1.mjs";
 const worker = (await import("../dist/worker.js")).default;
-const env = { DB: makeD1(), STATS_PATH: "previewpathpreview1234", ACCESS_KEY: "preview-key", LOG_TOKEN: "preview-token-1234" };
+const env = { DB: makeD1(), STATS_PATH: "previewpathpreview1234", ACCESS_KEY: "preview-key", LOG_TOKEN: "preview-token-1234", LOG_PATH: "previewlogpath123456" };
 const ctx = { waitUntil() {} };
 const names = ["shadowninja_77", "blaze_rell", "mika_tsuki", "vortex_gg", "kenji_x", "aqua_void", "nova_kyuu", "rin_dev", "tempest_09", "sora_zz", "pixel_wolf", "luna_vex"];
 const ccs = ["TR", "US", "BR", "DE", "GB", "JP"];
 const feats = ["sa_enabled", "esp_throttle", "rank_on", "p_noclip", "sh_immortal", "mv_run"];
 const rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
-const post = (body, cc) => worker.fetch(Object.assign(new Request("http://x/api/log", { method: "POST", body: JSON.stringify({ k: env.LOG_TOKEN, ...body }) }), { cf: { country: cc } }), env, ctx);
+const post = (body, cc) => worker.fetch(Object.assign(new Request("http://x/previewlogpath123456", { method: "POST", body: JSON.stringify({ k: env.LOG_TOKEN, ...body }) }), { cf: { country: cc } }), env, ctx);
 for (let i = 0; i < names.length; i++) {
     const uid = 1000 + i;
     for (let k = 0; k < 2 + Math.floor(rnd() * 20); k++) {

@@ -3,7 +3,7 @@ import { makeD1 } from "./d1.mjs";
 
 const mod = await import("../dist/worker.js");
 const worker = mod.default;
-const env = { DB: makeD1(), STATS_PATH: "a".repeat(8) + "secretpath1234", ACCESS_KEY: "correct-horse-battery", LOG_TOKEN: "tok-123456789", DISCORD_WEBHOOK: "https://discord.test/hook" };
+const env = { DB: makeD1(), STATS_PATH: "a".repeat(8) + "secretpath1234", ACCESS_KEY: "correct-horse-battery", LOG_TOKEN: "tok-123456789", LOG_PATH: "logpath-0123456789abc", DISCORD_WEBHOOK: "https://discord.test/hook" };
 const sent = [];
 globalThis.fetch = async (url, init) => (sent.push({ url, body: JSON.parse(init.body) }), new Response("", { status: 204 }));
 const pending = [];
@@ -19,12 +19,13 @@ async function call(path, init = {}, country = "TR") {
     await Promise.all(pending.splice(0));
     return res;
 }
-const log = (body, country) => call("/api/log", { method: "POST", body: JSON.stringify({ k: env.LOG_TOKEN, ...body }) }, country);
+const log = (body, country) => call("/logpath-0123456789abc", { method: "POST", body: JSON.stringify({ k: env.LOG_TOKEN, ...body }) }, country);
 
 // --- ingest auth
-ok((await call("/api/log", { method: "POST", body: JSON.stringify({ k: "bad", t: "start", uid: 1, sid: "abcdef" }) })).status === 401, "bad token rejected");
-ok((await call("/api/log", { method: "POST", body: "{nope" })).status === 400, "bad json rejected");
-ok((await call("/api/log", { method: "GET" })).status === 404, "GET /api/log is a 404");
+ok((await call("/logpath-0123456789abc", { method: "POST", body: JSON.stringify({ k: "bad", t: "start", uid: 1, sid: "abcdef" }) })).status === 401, "bad token rejected");
+ok((await call("/logpath-0123456789abc", { method: "POST", body: "{nope" })).status === 400, "bad json rejected");
+ok((await call("/logpath-0123456789abc", { method: "GET" })).status === 404, "GET on the log path is a 404");
+ok((await call("/api/log", { method: "POST", body: "{}" })).status === 404, "the old /api/log path is gone");
 
 // --- start / ping / error
 let r = await log({ t: "start", uid: 111, sid: "sess-111-a", name: "alpha", plat: "pc", prem: true, age: 800, exec: "Wave", game: "shindo", ver: "v1.00", load: 2.4, feats: ["esp", "sa"] });

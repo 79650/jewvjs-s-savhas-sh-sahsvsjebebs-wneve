@@ -1,9 +1,9 @@
 // Qustah stats Worker: receives the scripts' log events, stores them in D1 and serves the private stats panel.
 //
 // Routes (set in Cloudflare):
-//   qustah.xyz/api/log          the scripts POST their events here (needs LOG_TOKEN)
+//   qustah.xyz/<LOG_PATH>       the scripts POST their events here (needs LOG_TOKEN)
 //   qustah.xyz/<STATS_PATH>*    the panel (needs the ACCESS_KEY, kept in a cookie after login)
-// Bindings: DB (D1). Variables: STATS_PATH. Secrets: ACCESS_KEY, LOG_TOKEN, optional DISCORD_WEBHOOK.
+// Bindings: DB (D1). Variables: STATS_PATH, LOG_PATH. Secrets: ACCESS_KEY, LOG_TOKEN, optional DISCORD_WEBHOOK.
 // No IP address is read or stored. The only location data is the country code Cloudflare puts on the request.
 
 const DAY = 86400;
@@ -428,8 +428,10 @@ export default {
     async fetch(request, env, ctx) {
         try {
             const url = new URL(request.url);
-            if (url.pathname === "/api/log" && request.method === "POST") return await ingest(request, env, ctx);
-            const path = String(env.STATS_PATH || "").replace(/^\/+|\/+$/g, "");
+            const strip = (v) => String(v || "").replace(/^\/+|\/+$/g, "");
+            const logPath = strip(env.LOG_PATH);
+            if (logPath.length >= 16 && url.pathname === "/" + logPath && request.method === "POST") return await ingest(request, env, ctx);
+            const path = strip(env.STATS_PATH);
             if (path.length >= 16) {
                 const base = "/" + path;
                 if (url.pathname === base || url.pathname.startsWith(base + "/")) return await panel(request, env, url, base, ctx);
