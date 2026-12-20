@@ -218,6 +218,18 @@ def embedded(source):
     return "(function(...)\n" + source.rstrip() + "\nend)()"
 
 
+def stats_module(local_config):
+    """tools/stats.lua with the Worker address and log token filled in, as an expression; None without a config."""
+    stats = local_config.get("stats") or {}
+    url, token = stats.get("url", ""), stats.get("token", "")
+    if not url or not token:
+        return None
+    if not re.fullmatch(r"https://[\w./-]+", url) or not re.fullmatch(r"[\w-]{16,}", token):
+        raise SystemExit("[stats] bundle.local.json: url must be a plain https link, token 16+ letters/digits/-/_")
+    module = read(os.path.join(HERE, "stats.lua")).replace("@@URL@@", url).replace("@@TOKEN@@", token)
+    return embedded(module)
+
+
 def header(src):
     first, rest = src.split("\n", 1)
     return first + "\n" + FALLBACK + rest
@@ -227,6 +239,9 @@ def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(SCRIPTS, "dist")
     os.makedirs(out, exist_ok=True)
     links = json.loads(read(os.path.join(HERE, "bundle.json")))
+    # the stats address and token never go to GitHub: they live in the git-ignored tools/bundle.local.json
+    local_path = os.path.join(HERE, "bundle.local.json")
+    stats = stats_module(json.loads(read(local_path)) if os.path.exists(local_path) else {})
     lib = virtualize_off(read(LIB), "lib")
 
     # Auto Spin RELL rides inside the Shindo bundle as source text: the hub runs it with loadstring and hands the
@@ -280,11 +295,18 @@ def main():
         bundles[name] = first + "\nlocal bundledLib = " + embedded(lib) + "\n" + rest
 
     for name, src in bundles.items():
+        pattern = r"^(local startStats|hub\.StartStats) = nil -- .*$"
+        marker = re.search(pattern, src, re.M)
+        if not marker or len(re.findall(pattern, src, re.M)) != 1:
+            raise SystemExit("[%s] the stats line is missing" % name)
+        if stats:
+            src = src[:marker.start()] + marker.group(1) + " = " + stats + src[marker.end():]
+            bundles[name] = src
         if "raw.githubusercontent.com/79650/gwanjkcdsjawbdnjascdas-ui-lib/refs/heads/main/qustah-ui-lib/dist" in src:
             raise SystemExit("[%s] still downloads the lib" % name)
         with open(os.path.join(out, name), "w", encoding="utf-8") as f:
             f.write(header(src))
-        print("%s: %d lines" % (name, src.count("\n") + 2))
+        print("%s: %d lines%s" % (name, src.count("\n") + 2, "" if stats else " (no stats: tools/bundle.local.json missing)"))
 
 
 if __name__ == "__main__":

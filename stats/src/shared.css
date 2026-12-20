@@ -1,0 +1,33 @@
+
+:root{color-scheme:dark;--bg:#0d0e10;--panel:#16171a;--line:#24262b;--ink:#ecebe8;--mute:#8d9097;--acc:#c9cbd0;--live:#3ecf8e}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:40px;padding:24px}
+.noise{position:fixed;inset:0;pointer-events:none;opacity:.03;z-index:0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+.wrap{position:relative;z-index:1;display:grid;grid-template-columns:1fr 1fr;gap:60px;align-items:center;max-width:860px;width:100%}
+@media(max-width:720px){.wrap{grid-template-columns:1fr;gap:34px}}
+
+.col h4{margin:0 0 14px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);font-weight:600}
+
+/* lock card */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:30px 28px;max-width:360px;width:100%}
+.logo{font-weight:800;font-size:19px;display:flex;align-items:center;gap:9px;margin-bottom:22px}
+.logo .mark{width:26px;height:26px;border-radius:8px;background:var(--acc);color:#0d0e10;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800}
+.lockicon{width:38px;height:38px;border-radius:10px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;margin-bottom:16px}
+.card h1{font-size:19px;font-weight:800;margin:0 0 6px}
+.card p{margin:0 0 20px;color:var(--mute);font-size:13.5px}
+.lab{display:block;font-size:12px;color:var(--mute);margin:0 0 7px}
+.inp{width:100%;height:44px;border-radius:10px;border:1px solid var(--line);background:#0f1012;color:var(--ink);font:inherit;padding:0 14px;letter-spacing:.12em}
+.inp:focus{outline:2px solid var(--acc);outline-offset:1px}
+.btn{width:100%;height:44px;margin-top:14px;border-radius:10px;border:1px solid var(--acc);background:var(--acc);color:#0d0e10;font:inherit;font-weight:700;cursor:pointer}
+.hint{margin:16px 0 0;font-size:12px;color:var(--mute);text-align:center}
+
+/* 404 card (what a stranger without the key sees after a wrong try, or hitting a wrong path) */
+.nf{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:34px 28px;max-width:360px;width:100%;text-align:center}
+.nf .big{font-size:48px;font-weight:800;letter-spacing:-.02em}
+.nf h2{font-size:17px;margin:8px 0 6px}
+.nf p{margin:0;color:var(--mute);font-size:13.5px}
+.nf a{display:inline-block;margin-top:18px;color:var(--mute);font-size:13px;border:1px solid var(--line);border-radius:9px;padding:9px 16px}
+
+.card{margin:0 auto}.err{color:#e5736f;font-size:13px;margin:0 0 14px}

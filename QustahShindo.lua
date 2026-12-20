@@ -435,7 +435,8 @@ end
 
 local Window, unloadThis
 -- Hub loops: all of them stop on Unload, an error in one iteration does not kill the loop, and errors are reported to Settings › Info.
-local hub = { Running = true, Conns = {}, Cleanup = {} }
+local hub = { Running = true, Conns = {}, Cleanup = {}, Started = os.clock() }
+hub.StartStats = nil -- usage stats: only the Luarmor builds carry them (tools/bundle.py)
 -- One step toward cf, at most 150 studs (true once there): the game's Char script notes every move over 200
 -- studs in one go that lands near a scroll or an NPC, and acts on two of them in 20 s; a step a frame stays under
 -- it (as a run, just quick)
@@ -11006,3 +11007,4 @@ Window:Notify({
     Content = "Loaded · " .. placeName() .. " · RShift to toggle",
     Icon = "sparkles",
 })
+if hub.StartStats then hub.StartStats(Window, { Game = "shindo", Version = "v1.00", Started = hub.Started }) end

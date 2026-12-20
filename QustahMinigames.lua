@@ -5,6 +5,8 @@
 -- In Target Assist's place it runs Target Assist instead: the block right below (its own code, kept as written).
 
 if game.PlaceId == 12946369250 then
+local scriptStarted = os.clock()
+local startStats = nil -- usage stats: only the Luarmor builds carry them (tools/bundle.py)
 -- Stop our previous versions (and the older Target scripts) before anything else.
 do
     local previous = (getgenv and getgenv()) or _G
@@ -7460,6 +7462,8 @@ Window:SettingsTab({ Simple = true, Icon = false, -- (no icons in the sidebar)
         section:Toggle({ Title = "Game start notifications", Desc = "A toast when a helper starts",
             Flag = "startToasts", Default = true, Callback = function(on) startToasts = on end })
     end })
+
+if startStats then startStats(Window, { Game = "minigames", Version = "v1.00", Started = scriptStarted }) end
 
 -- a map that appears or leaves is picked up at once, not on the next tick
 local isMap = {}
