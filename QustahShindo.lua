@@ -3011,11 +3011,24 @@ do
         local moveCfg = { PuppetSpeed = 200, PuppetLimit = 5, PuppetGap = 0.3, DashSpeed = 125, Fov = nil }
         local genv = (getgenv and getgenv()) or _G
 
-        -- Always Run: keeps combat.run on and turns the character toward the cursor while M1 is used or it blocks
+        -- Always Run: keeps combat.run on, but lets it go while M1 is used or the character blocks
         function Move.alwaysRun()
             if type(genv.AlwaysRunStop) == "function" then genv.AlwaysRunStop() end
+            if type(genv.NoDelayStop) == "function" then genv.NoDelayStop() end
             local p = LocalPlayer
+            local uis = game:GetService("UserInputService")
+            local holdTime = 0.45
+            local lastM1 = 0
             local links, watched = {}, {}
+            local runValue
+            local function isFighting()
+                local char = p.Character
+                local combatFolder = char and char:FindFirstChild("combat")
+                local deflect = combatFolder and combatFolder:FindFirstChild("deflect")
+                return (deflect and deflect.Value)
+                    or uis:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+                    or os.clock() - lastM1 <= holdTime
+            end
             local function clear()
                 for _, c in ipairs(links) do
                     c:Disconnect()
@@ -3024,6 +3037,7 @@ do
                     c:Disconnect()
                 end
                 links, watched = {}, {}
+                runValue = nil
             end
             local function bind(h)
                 clear()
@@ -3036,8 +3050,9 @@ do
                     then
                         return
                     end
+                    runValue = v
                     local function apply()
-                        if v:IsDescendantOf(h) and not v.Value then v.Value = true end
+                        if v:IsDescendantOf(h) and not v.Value and not isFighting() then v.Value = true end
                     end
                     watched[v] = v:GetPropertyChangedSignal("Value"):Connect(apply)
                     apply()
@@ -3057,46 +3072,100 @@ do
             local b = p.CharacterRemoving:Connect(clear)
             if p.Character then bind(p.Character) end
 
-            -- While M1 is used or the character blocks, it keeps facing the cursor.
-            local uis = game:GetService("UserInputService")
-            local holdTime = 0.45
-            local lastM1, locked, wasAutoRotate = 0, nil, true
-            local function releaseFacing()
-                if locked and locked.Parent then locked.AutoRotate = wasAutoRotate end
-                locked = nil
-            end
+            -- The value is switched off when a fight starts and back on when it ends.
             local c = uis.InputBegan:Connect(function(input)
                 if input.UserInputType == Enum.UserInputType.MouseButton1 then lastM1 = os.clock() end
             end)
+            local fighting = false
             local d = RunService.Heartbeat:Connect(function()
-                local char = p.Character
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                local root = char and char:FindFirstChild("HumanoidRootPart")
-                local combatFolder = char and char:FindFirstChild("combat")
-                local deflect = combatFolder and combatFolder:FindFirstChild("deflect")
-                local attacking = uis:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-                    or os.clock() - lastM1 <= holdTime
-                if not (hum and root and ((deflect and deflect.Value) or attacking)) then
-                    releaseFacing()
-                    return
-                end
-                if locked ~= hum then
-                    releaseFacing()
-                    wasAutoRotate = hum.AutoRotate
-                    locked = hum
-                end
-                hum.AutoRotate = false
-                local aim = p:GetMouse().Hit.Position
-                local flat = Vector3.new(aim.X, root.Position.Y, aim.Z)
-                if (flat - root.Position).Magnitude > 0.1 then root.CFrame = CFrame.lookAt(root.Position, flat) end
+                local now = isFighting() and true or false
+                if now == fighting then return end
+                fighting = now
+                if runValue and runValue.Parent then runValue.Value = not fighting end
             end)
             return function()
                 a:Disconnect()
                 b:Disconnect()
                 c:Disconnect()
                 d:Disconnect()
-                releaseFacing()
                 clear()
+            end
+        end
+
+        -- No-Delay: removes the combo, jutsu and slowdown slowdowns (combat.combat.delayfront, combat.jutsuactiv, combat.slowdown)
+        function Move.noDelay()
+            if type(genv.NoDelayStop) == "function" then genv.NoDelayStop() end
+            local p = LocalPlayer
+            local links, watched = {}, {}
+            local function apply(v)
+                local char = p.Character
+                local combat = char and char:FindFirstChild("combat")
+                if not combat then return end
+                local n, parent = v.Name:lower(), v.Parent
+                if n == "slowdown" and parent == combat then
+                    pcall(function()
+                        v:Destroy()
+                    end)
+                elseif
+                    (n == "jutsuactiv" and parent == combat)
+                    or (n == "delayfront" and parent == combat:FindFirstChild("combat"))
+                then
+                    if v:IsA("BoolValue") and v.Value then v.Value = false end
+                end
+            end
+            local function unwatch(v)
+                if watched[v] then
+                    for _, c in ipairs(watched[v]) do
+                        c:Disconnect()
+                    end
+                    watched[v] = nil
+                end
+            end
+            local function watch(v)
+                if watched[v] then return end
+                local list = { v:GetPropertyChangedSignal("Name"):Connect(function()
+                    apply(v)
+                end) }
+                if v:IsA("ValueBase") then
+                    list[#list + 1] = v:GetPropertyChangedSignal("Value"):Connect(function()
+                        apply(v)
+                    end)
+                end
+                watched[v] = list
+                apply(v)
+            end
+            local function bind(char)
+                for v in pairs(watched) do
+                    unwatch(v)
+                end
+                for _, v in ipairs(char:GetDescendants()) do
+                    watch(v)
+                end
+                links.added = char.DescendantAdded:Connect(watch)
+                links.removed = char.DescendantRemoving:Connect(unwatch)
+            end
+            links.char = p.CharacterAdded:Connect(bind)
+            -- A short scan catches values that were created before a listener could attach.
+            local elapsed = 0
+            links.beat = RunService.Heartbeat:Connect(function(dt)
+                elapsed = elapsed + dt
+                if elapsed < 0.05 then return end
+                elapsed = 0
+                local char = p.Character
+                if char then
+                    for _, v in ipairs(char:GetDescendants()) do
+                        apply(v)
+                    end
+                end
+            end)
+            if p.Character then bind(p.Character) end
+            return function()
+                for _, c in pairs(links) do
+                    c:Disconnect()
+                end
+                for v in pairs(watched) do
+                    unwatch(v)
+                end
             end
         end
 
@@ -3549,10 +3618,17 @@ do
         local Basic = moveTab:Card({ Title = "Movement", Icon = "move" })
         Basic:Toggle({
             Title = "Always run",
-            Desc = "Sprints without holdin shift",
+            Desc = "Sprints without holdin shift, pauses while u M1 or block",
             Flag = "mv_run",
             Default = false,
             Callback = moveToggle("alwaysRun"),
+        })
+        Basic:Toggle({
+            Title = "No-Delay",
+            Desc = "No slowdown after combos, jutsus nd slowdowns",
+            Flag = "mv_nodelay",
+            Default = false,
+            Callback = moveToggle("noDelay"),
         })
         Basic:Toggle({
             Title = "NoClip",
