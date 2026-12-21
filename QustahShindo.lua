@@ -3011,7 +3011,7 @@ do
         local moveCfg = { PuppetSpeed = 200, PuppetLimit = 5, PuppetGap = 0.3, DashSpeed = 125, Fov = nil }
         local genv = (getgenv and getgenv()) or _G
 
-        -- Always Run: keeps combat.run on
+        -- Always Run: keeps combat.run on and turns the character toward the cursor while M1 is used or it blocks
         function Move.alwaysRun()
             if type(genv.AlwaysRunStop) == "function" then genv.AlwaysRunStop() end
             local p = LocalPlayer
@@ -3056,9 +3056,46 @@ do
             local a = p.CharacterAdded:Connect(bind)
             local b = p.CharacterRemoving:Connect(clear)
             if p.Character then bind(p.Character) end
+
+            -- While M1 is used or the character blocks, it keeps facing the cursor.
+            local uis = game:GetService("UserInputService")
+            local holdTime = 0.45
+            local lastM1, locked, wasAutoRotate = 0, nil, true
+            local function releaseFacing()
+                if locked and locked.Parent then locked.AutoRotate = wasAutoRotate end
+                locked = nil
+            end
+            local c = uis.InputBegan:Connect(function(input)
+                if input.UserInputType == Enum.UserInputType.MouseButton1 then lastM1 = os.clock() end
+            end)
+            local d = RunService.Heartbeat:Connect(function()
+                local char = p.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                local combatFolder = char and char:FindFirstChild("combat")
+                local deflect = combatFolder and combatFolder:FindFirstChild("deflect")
+                local attacking = uis:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+                    or os.clock() - lastM1 <= holdTime
+                if not (hum and root and ((deflect and deflect.Value) or attacking)) then
+                    releaseFacing()
+                    return
+                end
+                if locked ~= hum then
+                    releaseFacing()
+                    wasAutoRotate = hum.AutoRotate
+                    locked = hum
+                end
+                hum.AutoRotate = false
+                local aim = p:GetMouse().Hit.Position
+                local flat = Vector3.new(aim.X, root.Position.Y, aim.Z)
+                if (flat - root.Position).Magnitude > 0.1 then root.CFrame = CFrame.lookAt(root.Position, flat) end
+            end)
             return function()
                 a:Disconnect()
                 b:Disconnect()
+                c:Disconnect()
+                d:Disconnect()
+                releaseFacing()
                 clear()
             end
         end
