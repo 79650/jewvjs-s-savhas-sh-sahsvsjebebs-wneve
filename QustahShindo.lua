@@ -5,7 +5,8 @@ local rawLink =
     "https://raw.githubusercontent.com/79650/jewvjs-s-savhas-sh-sahsvsjebebs-wneve/refs/heads/main/QustahShindo.lua"
 
 local env = (getgenv and getgenv()) or _G
--- Downloads: raw GitHub first (?t= skips its 5-min cache), jsDelivr only as fallback (it can lag 12 h behind a push)
+-- Downloads go through qustah.xyz: the Worker fetches each file from GitHub, so a logger sees qustah.xyz and not the
+-- repos. jsDelivr stays as the fallback when the proxy is unreachable (it can lag 12 h behind a push). ?t= skips caches.
 local function mirrorOf(url)
     return (
         url:gsub(
@@ -14,10 +15,14 @@ local function mirrorOf(url)
         )
     )
 end
--- the file's text, or nil and why each source failed
-local function fetch(url)
+-- the file's text, or nil and why each source failed; primary is the qustah.xyz link, raw the GitHub link for fallback
+local function fetch(primary, raw)
+    local sources = { primary }
+    if raw then
+        sources[#sources + 1] = mirrorOf(raw)
+    end
     local problems = {}
-    for _, source in ipairs({ url, mirrorOf(url) }) do
+    for _, source in ipairs(sources) do
         local ok, text = pcall(function()
             return game:HttpGet(source .. "?t=" .. os.time(), true)
         end)
@@ -37,7 +42,7 @@ local function reloadSource()
         'local function get(url) local ok, text = pcall(function() return game:HttpGet(url .. "?t=" .. os.time(), true) end) '
         .. 'if ok and type(text) == "string" and #text > 0 then return text end end\n'
         .. "loadstring(get(%q) or get(%q))()"
-    ):format(rawLink, mirrorOf(rawLink))
+    ):format("https://qustah.xyz/q/hub/QustahShindo.lua", mirrorOf(rawLink))
     if type(luarmorKey) == "string" and luarmorKey ~= "" then
         code = ("script_key = %q\nlocal env = (getgenv and getgenv()) or _G env.script_key = script_key\n"):format(
             luarmorKey
@@ -140,6 +145,7 @@ end
 local Lib
 do
     local source, problems = fetch(
+        "https://qustah.xyz/q/lib.lua",
         "https://raw.githubusercontent.com/79650/gwanjkcdsjawbdnjascdas-ui-lib/refs/heads/main/qustah-ui-lib/dist/qustah-ui-lib.lua"
     )
     local chunk, compileError
@@ -155,14 +161,17 @@ end
 -- The ESP (bar presets, the panels, the menu preview) and the teleport locations live in their own raw files, next
 -- to Auto Spin RELL. A file that does not load leaves the hub working without it: the ESP becomes a stub (no panels,
 -- a notice on its page), the Locations card stays empty, and the error is reported in Settings › Info.
-local shindoFiles =
-    "https://raw.githubusercontent.com/79650/dg3b2352313124scjd3124sanhgcdsahncdas457hs1amgdcankjcj/refs/heads/main/shindo/"
+local shindoProxy = "https://qustah.xyz/q/data/shindo/"
 local fileErrors = {}
 -- valid(value) says whether the file returned what the hub needs; anything else counts as a failed download
 local function loadShindoFile(name, valid, ...)
     local args = table.pack(...)
     local ok, result = pcall(function()
-        local source, problems = fetch(shindoFiles .. name)
+        local source, problems = fetch(
+            shindoProxy .. name,
+            "https://raw.githubusercontent.com/79650/dg3b2352313124scjd3124sanhgcdsahncdas457hs1amgdcankjcj/refs/heads/main/shindo/"
+                .. name
+        )
         if not source then error(problems, 0) end
         local chunk, err = loadstring(source)
         if not chunk then error(err, 0) end
@@ -7255,7 +7264,7 @@ if Tabs.Spin then -- main menu only
         queuePermission(rellStopFile, not env.RELL_NOQUEUE)
         env.RELLOpening = true
         env.RELL_BOOT_CANCEL = false
-        local src = fetch(rellLink)
+        local src = fetch("https://qustah.xyz/q/data/rellauto", rellLink)
         if not hub.Running or env.RELL_BOOT_CANCEL then
             env.RELLOpening = false
             return false
