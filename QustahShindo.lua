@@ -1186,7 +1186,9 @@ do
         SA_MaxDist = 1000,
         SA_Predict = false,
         SA_PredStrength = 100,
-        SA_TeamCheck = true,
+        SA_TeamCheck = true, -- Target checks: All Checks
+        SA_SkipIFrames = true, -- Target checks: iFrames
+        SA_SkipCounters = true, -- Target checks: Counters
         SA_Spread = 0,
         SA_MouseHook = false,
         SA_TPMark = false,
@@ -1441,6 +1443,24 @@ do
         return blocked
     end
 
+    -- Target checks: iFrames and Counters skip ppl while the game has one of these marks in their character (the
+    -- same marks the ESP's dodge counter lights up on; checked in game with QustahMarkerSpy)
+    local saMarks = { -- (one table: the main chunk is at Luau's 200-locals limit)
+        iFrame = { invincible = true, intangible = true, intangiblebunny = true, intangiblezetsu = true },
+        counter = { saradacounter = true, clicktp3 = true, saberudodge = true, azimdodge = true, jashinreflect = true },
+        notCounter = { damagecounter = true, nostuncancounter = true, shurikenpushnocounter = true },
+    }
+    function saMarks.inEscape(char)
+        local iframes, counters = settings.SA_SkipIFrames, settings.SA_SkipCounters
+        if not (iframes or counters) then return false end
+        for _, child in ipairs(char:GetChildren()) do
+            local name = child.Name
+            if iframes and saMarks.iFrame[name] then return true end
+            if counters and (saMarks.counter[name] or (name:sub(-7) == "counter" and not saMarks.notCounter[name])) then return true end
+        end
+        return false
+    end
+
     local function findTarget()
         local origin = fovOrigin()
         local best, bestScore = nil, math.huge
@@ -1464,6 +1484,7 @@ do
                                 on
                                 and fovDist <= settings.FOV_Radius
                                 and (not settings.SA_VisCheck or isVisible(plr, char, part))
+                                and not saMarks.inEscape(char)
                             then
                                 local score = fovDist
                                 if settings.SA_Priority == "Distance" then
@@ -1723,17 +1744,8 @@ do
         taijutsudodge = { kind = "Dodges", icon = "rbxassetid://11600642540" }, -- Taijutsu Body Dodge, 25 s
         autododge = { kind = "Dodges", icon = "rbxassetid://5999107233" }, -- Copy Style: Reflex Enhance, 25 s
         crowillusion = { kind = "Dodges", icon = "rbxassetid://5287941346" }, -- Copy Style: Hawk Illusion (Itachi), 24 s
-        riser1 = { kind = "Dodges", icon = "rbxassetid://6345958658" }, -- Copy Style: Hawk Illusion (Riser), 24 s
-        intangibleb = { kind = "Dodges", icon = "rbxassetid://6283514219" }, -- Reality Style: Warp, 10 s
-        intangiblec = { kind = "Dodges", icon = "rbxassetid://6283514219" }, -- Reality Style: Warp, 10 s
-        bunnyrealitywarp = { kind = "Dodges", icon = "rbxassetid://6655326030" }, -- Rab Style: Warp, 10 s
         -- substitutions
         logsub = { kind = "Substitutions", icon = "rbxassetid://7337194521" }, -- Body Replacement, 40 s
-        -- warps (Dimension Warp only)
-        sarachi4 = { kind = "Warps", icon = "rbxassetid://7345787933" }, -- Kamaki Style: Dimension Warp, 20 s
-        sarachi5 = { kind = "Warps", icon = "rbxassetid://7345787933" },
-        sarachig4 = { kind = "Warps", icon = "rbxassetid://7345787933" },
-        sarachig5 = { kind = "Warps", icon = "rbxassetid://7345787933" },
         -- counters (they answer a hit)
         blazedodge = { kind = "Counters", icon = "rbxassetid://6124484467" }, -- Copy Style: Blaze Illusion, 20 s
         intangible = { kind = "Counters", icon = "rbxassetid://5898348883" }, -- Reality Style: Warp (bloodline), 25 s
@@ -1742,9 +1754,6 @@ do
         saberu3 = { kind = "Counters", icon = "rbxassetid://6280920130" }, -- Light Style: Dimensional Counter, 24 s
         sengoku3 = { kind = "Counters", icon = "rbxassetid://6168797013" }, -- Kami Style: Ultra Counter, 20 s
         sengoku3inferno = { kind = "Counters", icon = "rbxassetid://8612408877" },
-        shinrenespec = { kind = "Counters", icon = "rbxassetid://6168797013" },
-        shinrenespecramen = { kind = "Counters", icon = "rbxassetid://6168797013" },
-        shinrenespecyang = { kind = "Counters", icon = "rbxassetid://6168797013" },
         shinren3 = { kind = "Counters", icon = "rbxassetid://7548434312" }, -- Rengoku Style: Tailed Spirit Counter, 25 s
         shinren3ramen = { kind = "Counters", icon = "rbxassetid://10087449780" },
         shinren3yang = { kind = "Counters", icon = "rbxassetid://7555380903" },
@@ -1755,25 +1764,14 @@ do
         dokuten3 = { kind = "Counters", icon = "rbxassetid://8045840849" }, -- Tengoku Style: 128 Palm Counter, 25 s
         scor3 = { kind = "Counters", icon = "rbxassetid://8063950118" }, -- Scorpion Style: 128 Palm Counter, 25 s
         godinsectc = { kind = "Counters", icon = "rbxassetid://9557770902" }, -- Bug Style: Counter Bite, 22 s
+        horsemankorashi = { kind = "Counters", icon = "rbxassetid://7808538389" }, -- Eastwood-Korashi mode C (slot c holds the bloodline's name), 24 s
         jashin1 = { kind = "Counters", icon = "rbxassetid://5894158046" }, -- Curse Technique: Death Counter, 25 s
         jinshiki3 = { kind = "Counters", icon = "rbxassetid://9311691205" }, -- Shiki Style: Counter Combo, 26 s
         raidengold3 = { kind = "Counters", icon = "rbxassetid://12446157113" }, -- Saberu Style: Shiver Counter, 25 s
         raidensaberu3 = { kind = "Counters", icon = "rbxassetid://12446134699" },
-        satorisecretespec = { kind = "Counters", icon = "rbxassetid://11201799118" }, -- Satori Counter, 20 s
         smoke3 = { kind = "Counters", icon = "rbxassetid://7251442179" }, -- Smoke Style: Dement Counter, 25 s
         thor3 = { kind = "Counters", icon = "rbxassetid://10189121010" }, -- Odin Style: Bifrost Counter, 25 s
         thor3purp = { kind = "Counters", icon = "rbxassetid://10428755309" },
-        jayramakiqspec = { kind = "Counters", icon = "rbxassetid://7072670132" }, -- Jayramaki: Toad Counter (mode specs), 30 s
-        jayramazqspec = { kind = "Counters", icon = "rbxassetid://7072670132" },
-        bankaiinfernoespec = { kind = "Counters", icon = "rbxassetid://7072670132" },
-        bankaiinfernoqspec = { kind = "Counters", icon = "rbxassetid://7072670132" },
-        raionazuremodeespec = { kind = "Counters", icon = "rbxassetid://7072670132" },
-        raionazuremodeqspec = { kind = "Counters", icon = "rbxassetid://7072670132" },
-        raionrengokumodeespec = { kind = "Counters", icon = "rbxassetid://7072670132" },
-        raionrengokumodeqspec = { kind = "Counters", icon = "rbxassetid://7072670132" },
-        raionsengokumodeespec = { kind = "Counters", icon = "rbxassetid://7072670132" },
-        raionsengokumodeqspec = { kind = "Counters", icon = "rbxassetid://7072670132" },
-        riserinfernoqspec = { kind = "Counters", icon = "rbxassetid://7072670132" },
     }
     esp.Escapes.taijutsubody = esp.Escapes.taijutsudodge -- (older name of the same slot)
     esp.Escapes.taijutsubodydodge = esp.Escapes.taijutsudodge
@@ -1829,8 +1827,7 @@ do
     -- QustahMarkerSpy). A marker names its skills when it is known; otherwise (and for the other "...counter" markers)
     -- it lights a ready icon of its kind: the cooldown only starts when the escape ends, so the one that is up reads 0.
     esp.ActiveMarks = {
-        intangible = { "Dodges", "intangibleb", "intangiblec", "intangible" },
-        intangiblebunny = { "Dodges", "bunnyrealitywarp" },
+        intangible = { "Counters", "intangible" },
         intangiblezetsu = { "Dodges" },
         autododge = { "Dodges", "autododge", "taijutsudodge" },
         akumahanddodge = { "Dodges" },
@@ -1840,9 +1837,12 @@ do
         saberudodge = { "Counters", "saberu3" },
         azimdodge = { "Counters", "azim1" },
         jashinreflect = { "Counters", "jashin1" },
-        saradacounter = { "Counters", "raidensaberu3", "raidengold3" }, -- Saberu Style: Shiver Counter (seen in game)
+        -- every counter seen so far puts this one in (Raiden, Sengoku, Sarachia, Doku, Bug, Jinshiki, Odin); the
+        -- counters with their own mark above are left out
+        clicktp3 = { "Counters", "horsemankorashi" }, -- Eastwood-Korashi mode C counter (seen in game, with invincible)
+        saradacounter = { "Counters", "blazedodge", "flickercounter", "sengoku3", "sengoku3inferno", "shinren3", "shinren3ramen", "shinren3yang", "sarachi3", "sarachig3", "borugai3", "borugai3skin", "dokuten3", "scor3", "godinsectc", "jinshiki3", "raidengold3", "raidensaberu3", "smoke3", "thor3", "thor3purp" },
     }
-    esp.NotCounterMarks = { damagecounter = true, nostuncancounter = true, shurikenpushnocounter = true }
+    esp.NotCounterMarks = saMarks.notCounter -- (shared with silent aim's Target checks)
     -- the markers on his character: { { kind, names = { [escape] = true } or nil }, ... }
     function esp.ActiveMarksOn(char)
         local found = {}
@@ -1880,8 +1880,8 @@ do
         end
         for _, mark in ipairs(marks) do
             local pick
-            for _, entry in ipairs(list) do -- a skill the marker names
-                if mark.names and mark.names[entry.escape] then pick = entry break end
+            for _, entry in ipairs(list) do -- a skill the marker names (a ready one: its cooldown starts when it ends)
+                if mark.names and mark.names[entry.escape] and not entry.active and (not pick or entry.left < pick.left) then pick = entry end
             end
             if not pick and not mark.names then -- else a ready one of its kind (its cooldown starts when it ends)
                 for _, entry in ipairs(list) do
@@ -2368,13 +2368,23 @@ do
             Default = false,
             Callback = set("SA_VisCheck"),
         })
-        Checks:Toggle({
-            Title = "All checks",
-            Desc = "Skips ppl da game won't let u hit (squad, duel, dead...)",
-            Flag = "sa_teamcheck",
-            Default = true,
-            Callback = set("SA_TeamCheck"),
-            Tooltip = "Squad, Dead, Duel, Rogue, Friendly Fire, Party war, Owner & Zombify",
+        Checks:Dropdown({
+            Title = "Target checks",
+            Desc = "Who silent aim skips",
+            Flag = "sa_checks",
+            Multi = true,
+            Items = { "All Checks", "iFrames", "Counters" },
+            Default = { "All Checks", "iFrames", "Counters" },
+            Callback = function(list)
+                local on = {}
+                for _, item in ipairs(type(list) == "table" and list or {}) do
+                    on[item] = true
+                end
+                settings.SA_TeamCheck = on["All Checks"] == true
+                settings.SA_SkipIFrames = on.iFrames == true
+                settings.SA_SkipCounters = on.Counters == true
+            end,
+            Tooltip = "All Checks: squad, duel, rogue, friendly fire, party war, owner & zombify · iFrames: invincible, Reality Warp · Counters: hitting them sets it off · Downed & dead ppl are always skipped",
         })
         Checks:Slider({
             Title = "Max distance",
@@ -2945,7 +2955,7 @@ do
                 Desc = "Escapes shown next to da name, with their cooldown",
                 Flag = "esp_dodgekinds",
                 Multi = true,
-                Items = { "Dodges", "Substitutions", "Warps", "Counters" },
+                Items = { "Dodges", "Substitutions", "Counters" },
                 Default = { "Dodges", "Counters" },
                 Callback = function(list)
                     local kinds = {}
@@ -2958,7 +2968,7 @@ do
             })
             InfoCard:Toggle({
                 Title = "Active text",
-                Desc = "Writes Active over an escape while it is up",
+                Desc = "Writes Active over a dodge while it is up",
                 Flag = "esp_dodgeactive",
                 Default = true,
                 Callback = function(value)
