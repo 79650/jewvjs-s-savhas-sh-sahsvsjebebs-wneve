@@ -26,10 +26,12 @@ local function fetch(primary, raw)
         local ok, text = pcall(function()
             return game:HttpGet(source .. "?t=" .. os.time(), true)
         end)
-        if ok and type(text) == "string" and #text > 0 then return text end
+        -- a web page (a proxy's 404 / error / challenge page) is not a script: no Lua file starts with "<"
+        local page = ok and type(text) == "string" and text:match("^%s*<") ~= nil
+        if ok and type(text) == "string" and #text > 0 and not page then return text end
         problems[#problems + 1] = (source:match("^https://([^/]+)") or source)
             .. ": "
-            .. (ok and "empty answer" or tostring(text))
+            .. (page and "a web page, not the file" or ok and "empty answer" or tostring(text))
     end
     return nil, table.concat(problems, "; ")
 end
@@ -40,7 +42,7 @@ local luarmorKey = script_key or env.script_key
 local function reloadSource()
     local code = (
         'local function get(url) local ok, text = pcall(function() return game:HttpGet(url .. "?t=" .. os.time(), true) end) '
-        .. 'if ok and type(text) == "string" and #text > 0 then return text end end\n'
+        .. 'if ok and type(text) == "string" and #text > 0 and not text:match("^%%s*<") then return text end end\n'
         .. "loadstring(get(%q) or get(%q))()"
     ):format("https://qustah.xyz/q/hub/QustahShindo.lua", mirrorOf(rawLink))
     if type(luarmorKey) == "string" and luarmorKey ~= "" then
@@ -1219,6 +1221,7 @@ do
         HealthText = true,
         Distance = true,
         TextSize = 14,
+        DodgeKinds = { Dodges = true },
         HealthSegments = 5,
         ModeText = false,
         ModeSegments = 1,
@@ -1710,38 +1713,129 @@ do
         end
         return value, capacity
     end
-    -- Dodge: the player's key slot holding Taijutsu Body / Dodge, and its "cooldown" value (looked up every 2 s per player)
-    esp.DodgeCache = setmetatable({}, { __mode = "k" })
-    function esp.IsDodgeName(text)
+    -- Dodge: every escape a player has on his keys (statz.keys: the slot's value is the skill's alljutsu name, its
+    -- "cooldown" child counts down). The kinds shown are picked in Overhead › Text. Shown: an escape that is ready
+    -- (green, no number), else the one that comes back first (red seconds), each with its own icon from alljutsu.
+    -- Names, cooldowns and icons from the QustahSkillDump (alljutsu "img" decals); bosses' and NPCs' copies left out.
+    esp.Escapes = {
+        -- dodges
+        taijutsudodge = { kind = "Dodges", icon = "rbxassetid://11600642540" }, -- Taijutsu Body Dodge, 25 s
+        combobreaker = { kind = "Dodges", icon = "rbxassetid://6928726140" }, -- Combo Breaker, 22 s
+        autododge = { kind = "Dodges", icon = "rbxassetid://5999107233" }, -- Copy Style: Reflex Enhance, 25 s
+        blazedodge = { kind = "Dodges", icon = "rbxassetid://6124484467" }, -- Copy Style: Blaze Illusion, 20 s
+        crowillusion = { kind = "Dodges", icon = "rbxassetid://5287941346" }, -- Copy Style: Hawk Illusion (Itachi), 24 s
+        riser1 = { kind = "Dodges", icon = "rbxassetid://6345958658" }, -- Copy Style: Hawk Illusion (Riser), 24 s
+        -- substitutions (sub jutsus and the bloodlines' replacements)
+        logsub = { kind = "Substitutions", icon = "rbxassetid://7337194521" }, -- Body Replacement, 40 s
+        clonesub = { kind = "Substitutions", icon = "rbxassetid://6162738301" }, -- Vanishing Image, 8 s
+        intangibleb = { kind = "Substitutions", icon = "rbxassetid://6283514219" }, -- Reality Style: Warp, 10 s
+        intangiblec = { kind = "Substitutions", icon = "rbxassetid://6283514219" }, -- Reality Style: Warp, 10 s
+        bunnyrealitywarp = { kind = "Substitutions", icon = "rbxassetid://6655326030" }, -- Rab Style: Warp, 10 s
+        waterclones = { kind = "Substitutions", icon = "rbxassetid://6267073598" }, -- Water Vanishing Image, 20 s
+        woodclone = { kind = "Substitutions", icon = "rbxassetid://6607145602" }, -- Wood Vanishing Image, 20 s
+        explodingclones = { kind = "Substitutions", icon = "rbxassetid://6267073721" }, -- Exploding Vanishing Image, 20 s
+        intangible = { kind = "Substitutions", icon = "rbxassetid://5898348883" }, -- Reality Style: Warp (bloodline), 25 s
+        raionazure2 = { kind = "Substitutions", icon = "rbxassetid://7892804033" }, -- Azure Style: Vanishing Replacement, 25 s
+        raionrengoku2 = { kind = "Substitutions", icon = "rbxassetid://6783736279" }, -- Rengoku Style: Vanishing Replacement, 25 s
+        raionsengoku2 = { kind = "Substitutions", icon = "rbxassetid://7244295695" }, -- Sengoku Style: Vanishing Replacement, 25 s
+        -- warps (teleports)
+        spacetimeshadow = { kind = "Warps", icon = "rbxassetid://4911754462" }, -- Time Style: Flash Step, 15 s
+        boru2 = { kind = "Warps", icon = "rbxassetid://7292175572" }, -- Borumaki Style: Space Warp, 26 s
+        borug2 = { kind = "Warps", icon = "rbxassetid://7297234698" }, -- Borumaki Style: Space Warp (gold), 26 s
+        kamaki2 = { kind = "Warps", icon = "rbxassetid://7345787933" }, -- Kamaki Style: Dimension Warp, 4 s
+        kamaki2p = { kind = "Warps", icon = "rbxassetid://7352513952" }, -- Kamaki Style: Dimension Warp (purple), 4 s
+        sarachi4 = { kind = "Warps", icon = "rbxassetid://7345787933" }, -- Kamaki Style: Dimension Warp, 20 s
+        sarachi5 = { kind = "Warps", icon = "rbxassetid://7345787933" },
+        sarachig4 = { kind = "Warps", icon = "rbxassetid://7345787933" },
+        sarachig5 = { kind = "Warps", icon = "rbxassetid://7345787933" },
+        -- counters (they answer a hit)
+        flickercounter = { kind = "Counters", icon = "rbxassetid://5288536037" }, -- Copy Style: Counter, 20 s
+        azim1 = { kind = "Counters", icon = "rbxassetid://6234665793" }, -- Time Style: Reflex Stun, 24 s
+        saberu3 = { kind = "Counters", icon = "rbxassetid://6280920130" }, -- Light Style: Dimensional Counter, 24 s
+        sengoku3 = { kind = "Counters", icon = "rbxassetid://6168797013" }, -- Kami Style: Ultra Counter, 20 s
+        sengoku3inferno = { kind = "Counters", icon = "rbxassetid://8612408877" },
+        shinrenespec = { kind = "Counters", icon = "rbxassetid://6168797013" },
+        shinrenespecramen = { kind = "Counters", icon = "rbxassetid://6168797013" },
+        shinrenespecyang = { kind = "Counters", icon = "rbxassetid://6168797013" },
+        shinren3 = { kind = "Counters", icon = "rbxassetid://7548434312" }, -- Rengoku Style: Tailed Spirit Counter, 25 s
+        shinren3ramen = { kind = "Counters", icon = "rbxassetid://10087449780" },
+        shinren3yang = { kind = "Counters", icon = "rbxassetid://7555380903" },
+        sarachi3 = { kind = "Counters", icon = "rbxassetid://7449317656" }, -- Copy Style: Shuriken Counter, 25 s
+        sarachig3 = { kind = "Counters", icon = "rbxassetid://7455884990" },
+        borugai3 = { kind = "Counters", icon = "rbxassetid://12603844029" }, -- Maki Style: Massive Counter Rasen, 25 s
+        borugai3skin = { kind = "Counters", icon = "rbxassetid://12621021400" },
+        dokuten3 = { kind = "Counters", icon = "rbxassetid://8045840849" }, -- Tengoku Style: 128 Palm Counter, 25 s
+        scor3 = { kind = "Counters", icon = "rbxassetid://8063950118" }, -- Scorpion Style: 128 Palm Counter, 25 s
+        godinsectc = { kind = "Counters", icon = "rbxassetid://9557770902" }, -- Bug Style: Counter Bite, 22 s
+        jashin1 = { kind = "Counters", icon = "rbxassetid://5894158046" }, -- Curse Technique: Death Counter, 25 s
+        jinshiki3 = { kind = "Counters", icon = "rbxassetid://9311691205" }, -- Shiki Style: Counter Combo, 26 s
+        raidengold3 = { kind = "Counters", icon = "rbxassetid://12446157113" }, -- Saberu Style: Shiver Counter, 25 s
+        raidensaberu3 = { kind = "Counters", icon = "rbxassetid://12446134699" },
+        satorisecretespec = { kind = "Counters", icon = "rbxassetid://11201799118" }, -- Satori Counter, 20 s
+        smoke3 = { kind = "Counters", icon = "rbxassetid://7251442179" }, -- Smoke Style: Dement Counter, 25 s
+        thor3 = { kind = "Counters", icon = "rbxassetid://10189121010" }, -- Odin Style: Bifrost Counter, 25 s
+        thor3purp = { kind = "Counters", icon = "rbxassetid://10428755309" },
+        jayramakiqspec = { kind = "Counters", icon = "rbxassetid://7072670132" }, -- Jayramaki: Toad Counter (mode specs), 30 s
+        jayramazqspec = { kind = "Counters", icon = "rbxassetid://7072670132" },
+        bankaiinfernoespec = { kind = "Counters", icon = "rbxassetid://7072670132" },
+        bankaiinfernoqspec = { kind = "Counters", icon = "rbxassetid://7072670132" },
+        raionazuremodeespec = { kind = "Counters", icon = "rbxassetid://7072670132" },
+        raionazuremodeqspec = { kind = "Counters", icon = "rbxassetid://7072670132" },
+        raionrengokumodeespec = { kind = "Counters", icon = "rbxassetid://7072670132" },
+        raionrengokumodeqspec = { kind = "Counters", icon = "rbxassetid://7072670132" },
+        raionsengokumodeespec = { kind = "Counters", icon = "rbxassetid://7072670132" },
+        raionsengokumodeqspec = { kind = "Counters", icon = "rbxassetid://7072670132" },
+        riserinfernoqspec = { kind = "Counters", icon = "rbxassetid://7072670132" },
+    }
+    esp.Escapes.taijutsubody = esp.Escapes.taijutsudodge -- (older name of the same slot)
+    esp.Escapes.taijutsubodydodge = esp.Escapes.taijutsudodge
+    function esp.EscapeOf(text)
         local name = tostring(text):lower():gsub("[%s_%-]", "")
-        return name == "taijutsubody" or name == "taijutsudodge" or name == "taijutsubodydodge"
+        return esp.Escapes[name]
     end
+    function esp.IsDodgeName(text) -- (kept: true for any escape)
+        return esp.EscapeOf(text) ~= nil
+    end
+    esp.DodgeCache = setmetatable({}, { __mode = "k" })
+    -- returns the seconds left (0 = ready) and the icon, or nil when no shown kind is on his keys
     function esp.DodgeCooldown(plr)
         local now = os.clock()
         local cached = esp.DodgeCache[plr]
         if not cached or now - cached.t > 2 then
-            local value
+            local found = {}
             local statz = FindFirstChild(plr, "statz")
             local keys = statz and FindFirstChild(statz, "keys")
             if keys then
-                local best
                 for _, v in ipairs(keys:GetDescendants()) do
-                    if v:IsA("StringValue") and v.Name ~= "cooldown" and esp.IsDodgeName(v.Value) then
+                    local escape = v:IsA("StringValue") and v.Name ~= "cooldown" and esp.EscapeOf(v.Value)
+                    if escape then
                         local slot = v
                         while slot.Parent and slot.Parent ~= keys do
                             slot = slot.Parent
                         end
-                        if slot.Parent == keys and (not best or slot.Name < best.Name) then best = slot end
+                        local cooldown = slot.Parent == keys and slot:FindFirstChild("cooldown", true)
+                        if cooldown then found[#found + 1] = { escape = escape, value = cooldown } end
                     end
                 end
-                value = best and best:FindFirstChild("cooldown", true)
             end
-            cached = { t = now, v = value }
+            cached = { t = now, list = found }
             esp.DodgeCache[plr] = cached
         end
-        local v = cached.v
-        if not (v and v.Parent and v:IsA("ValueBase")) then return nil end
-        return tonumber(v.Value)
+        -- an older ESP module draws one fixed icon (Taijutsu Body Dodge's) for every escape: with it only that dodge
+        -- is shown, as before, so a player without it never gets its icon
+        local icons = esp.DodgeIcons == true
+        local kinds = settings.DodgeKinds or {}
+        local best, bestLeft
+        for _, item in ipairs(cached.list) do
+            local v = item.value
+            local shown = icons and kinds[item.escape.kind] or (not icons and item.escape == esp.Escapes.taijutsudodge)
+            if shown and v.Parent and v:IsA("ValueBase") then
+                local left = math.max(tonumber(v.Value) or 0, 0)
+                if not best or left < bestLeft then best, bestLeft = item, left end
+            end
+        end
+        if not best then return nil end
+        return bestLeft, best.escape.icon
     end
 
     EspKit.Create({
@@ -2786,6 +2880,22 @@ do
                 Default = true,
                 Callback = set("Distance"),
             })
+            InfoCard:Dropdown({
+                Title = "Dodge counter",
+                Desc = "Escapes shown next to da name, with their cooldown",
+                Flag = "esp_dodgekinds",
+                Multi = true,
+                Items = { "Dodges", "Substitutions", "Warps", "Counters" },
+                Default = { "Dodges" },
+                Callback = function(list)
+                    local kinds = {}
+                    for _, kind in ipairs(type(list) == "table" and list or {}) do
+                        kinds[kind] = true
+                    end
+                    settings.DodgeKinds = kinds
+                    esp.StyleRevision = (esp.StyleRevision or 0) + 1
+                end,
+            })
             InfoCard:Slider({
                 Title = "Name text size",
                 Flag = "esp_tsize",
@@ -2846,7 +2956,8 @@ do
                     mode = mode,
                     modeCap = capacity,
                     distance = 42,
-                    dodge = esp.DodgeCooldown(LocalPlayer),
+                    dodge = (esp.DodgeCooldown(LocalPlayer)),
+                    dodgeIcon = select(2, esp.DodgeCooldown(LocalPlayer)),
                 }
             end,
             Controls = {
