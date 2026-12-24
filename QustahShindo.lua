@@ -1825,9 +1825,9 @@ do
         if not best then return nil end
         return bestLeft, best.escape.icon
     end
-    -- What the game puts in a character while an escape is up (seen in GlobalFunctions' hit code). A marker names its
-    -- skills when it is known; otherwise (and for the many "...counter" markers) it lights the icon of its kind that
-    -- was used last (the one with the most cooldown left: its cooldown starts when it is cast).
+    -- What the game puts in a character while an escape is up (seen in GlobalFunctions' hit code, checked in game with
+    -- QustahMarkerSpy). A marker names its skills when it is known; otherwise (and for the other "...counter" markers)
+    -- it lights a ready icon of its kind: the cooldown only starts when the escape ends, so the one that is up reads 0.
     esp.ActiveMarks = {
         intangible = { "Dodges", "intangibleb", "intangiblec", "intangible" },
         intangiblebunny = { "Dodges", "bunnyrealitywarp" },
@@ -1840,6 +1840,7 @@ do
         saberudodge = { "Counters", "saberu3" },
         azimdodge = { "Counters", "azim1" },
         jashinreflect = { "Counters", "jashin1" },
+        saradacounter = { "Counters", "raidensaberu3", "raidengold3" }, -- Saberu Style: Shiver Counter (seen in game)
     }
     esp.NotCounterMarks = { damagecounter = true, nostuncancounter = true, shurikenpushnocounter = true }
     -- the markers on his character: { { kind, names = { [escape] = true } or nil }, ... }
@@ -1882,9 +1883,9 @@ do
             for _, entry in ipairs(list) do -- a skill the marker names
                 if mark.names and mark.names[entry.escape] then pick = entry break end
             end
-            if not pick and not mark.names then -- else the one of its kind used last
+            if not pick and not mark.names then -- else a ready one of its kind (its cooldown starts when it ends)
                 for _, entry in ipairs(list) do
-                    if entry.kind == mark.kind and (not pick or entry.left > pick.left) then pick = entry end
+                    if entry.kind == mark.kind and not entry.active and (not pick or entry.left < pick.left) then pick = entry end
                 end
             end
             if pick then pick.active = true end
