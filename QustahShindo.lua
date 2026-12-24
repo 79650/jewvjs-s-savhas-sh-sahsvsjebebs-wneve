@@ -1221,7 +1221,8 @@ do
         HealthText = true,
         Distance = true,
         TextSize = 14,
-        DodgeKinds = { Dodges = true },
+        DodgeKinds = { Dodges = true, Counters = true },
+        DodgeActiveText = true,
         HealthSegments = 5,
         ModeText = false,
         ModeSegments = 1,
@@ -1720,35 +1721,22 @@ do
     esp.Escapes = {
         -- dodges
         taijutsudodge = { kind = "Dodges", icon = "rbxassetid://11600642540" }, -- Taijutsu Body Dodge, 25 s
-        combobreaker = { kind = "Dodges", icon = "rbxassetid://6928726140" }, -- Combo Breaker, 22 s
         autododge = { kind = "Dodges", icon = "rbxassetid://5999107233" }, -- Copy Style: Reflex Enhance, 25 s
-        blazedodge = { kind = "Dodges", icon = "rbxassetid://6124484467" }, -- Copy Style: Blaze Illusion, 20 s
         crowillusion = { kind = "Dodges", icon = "rbxassetid://5287941346" }, -- Copy Style: Hawk Illusion (Itachi), 24 s
         riser1 = { kind = "Dodges", icon = "rbxassetid://6345958658" }, -- Copy Style: Hawk Illusion (Riser), 24 s
-        -- substitutions (sub jutsus and the bloodlines' replacements)
+        intangibleb = { kind = "Dodges", icon = "rbxassetid://6283514219" }, -- Reality Style: Warp, 10 s
+        intangiblec = { kind = "Dodges", icon = "rbxassetid://6283514219" }, -- Reality Style: Warp, 10 s
+        bunnyrealitywarp = { kind = "Dodges", icon = "rbxassetid://6655326030" }, -- Rab Style: Warp, 10 s
+        -- substitutions
         logsub = { kind = "Substitutions", icon = "rbxassetid://7337194521" }, -- Body Replacement, 40 s
-        clonesub = { kind = "Substitutions", icon = "rbxassetid://6162738301" }, -- Vanishing Image, 8 s
-        intangibleb = { kind = "Substitutions", icon = "rbxassetid://6283514219" }, -- Reality Style: Warp, 10 s
-        intangiblec = { kind = "Substitutions", icon = "rbxassetid://6283514219" }, -- Reality Style: Warp, 10 s
-        bunnyrealitywarp = { kind = "Substitutions", icon = "rbxassetid://6655326030" }, -- Rab Style: Warp, 10 s
-        waterclones = { kind = "Substitutions", icon = "rbxassetid://6267073598" }, -- Water Vanishing Image, 20 s
-        woodclone = { kind = "Substitutions", icon = "rbxassetid://6607145602" }, -- Wood Vanishing Image, 20 s
-        explodingclones = { kind = "Substitutions", icon = "rbxassetid://6267073721" }, -- Exploding Vanishing Image, 20 s
-        intangible = { kind = "Substitutions", icon = "rbxassetid://5898348883" }, -- Reality Style: Warp (bloodline), 25 s
-        raionazure2 = { kind = "Substitutions", icon = "rbxassetid://7892804033" }, -- Azure Style: Vanishing Replacement, 25 s
-        raionrengoku2 = { kind = "Substitutions", icon = "rbxassetid://6783736279" }, -- Rengoku Style: Vanishing Replacement, 25 s
-        raionsengoku2 = { kind = "Substitutions", icon = "rbxassetid://7244295695" }, -- Sengoku Style: Vanishing Replacement, 25 s
-        -- warps (teleports)
-        spacetimeshadow = { kind = "Warps", icon = "rbxassetid://4911754462" }, -- Time Style: Flash Step, 15 s
-        boru2 = { kind = "Warps", icon = "rbxassetid://7292175572" }, -- Borumaki Style: Space Warp, 26 s
-        borug2 = { kind = "Warps", icon = "rbxassetid://7297234698" }, -- Borumaki Style: Space Warp (gold), 26 s
-        kamaki2 = { kind = "Warps", icon = "rbxassetid://7345787933" }, -- Kamaki Style: Dimension Warp, 4 s
-        kamaki2p = { kind = "Warps", icon = "rbxassetid://7352513952" }, -- Kamaki Style: Dimension Warp (purple), 4 s
+        -- warps (Dimension Warp only)
         sarachi4 = { kind = "Warps", icon = "rbxassetid://7345787933" }, -- Kamaki Style: Dimension Warp, 20 s
         sarachi5 = { kind = "Warps", icon = "rbxassetid://7345787933" },
         sarachig4 = { kind = "Warps", icon = "rbxassetid://7345787933" },
         sarachig5 = { kind = "Warps", icon = "rbxassetid://7345787933" },
         -- counters (they answer a hit)
+        blazedodge = { kind = "Counters", icon = "rbxassetid://6124484467" }, -- Copy Style: Blaze Illusion, 20 s
+        intangible = { kind = "Counters", icon = "rbxassetid://5898348883" }, -- Reality Style: Warp (bloodline), 25 s
         flickercounter = { kind = "Counters", icon = "rbxassetid://5288536037" }, -- Copy Style: Counter, 20 s
         azim1 = { kind = "Counters", icon = "rbxassetid://6234665793" }, -- Time Style: Reflex Stun, 24 s
         saberu3 = { kind = "Counters", icon = "rbxassetid://6280920130" }, -- Light Style: Dimensional Counter, 24 s
@@ -1836,6 +1824,77 @@ do
         end
         if not best then return nil end
         return bestLeft, best.escape.icon
+    end
+    -- What the game puts in a character while an escape is up (seen in GlobalFunctions' hit code). A marker names its
+    -- skills when it is known; otherwise (and for the many "...counter" markers) it lights the icon of its kind that
+    -- was used last (the one with the most cooldown left: its cooldown starts when it is cast).
+    esp.ActiveMarks = {
+        intangible = { "Dodges", "intangibleb", "intangiblec", "intangible" },
+        intangiblebunny = { "Dodges", "bunnyrealitywarp" },
+        intangiblezetsu = { "Dodges" },
+        autododge = { "Dodges", "autododge", "taijutsudodge" },
+        akumahanddodge = { "Dodges" },
+        logsub2 = { "Substitutions", "logsub" },
+        logsub = { "Substitutions", "logsub" },
+        sandsub = { "Substitutions" },
+        saberudodge = { "Counters", "saberu3" },
+        azimdodge = { "Counters", "azim1" },
+        jashinreflect = { "Counters", "jashin1" },
+    }
+    esp.NotCounterMarks = { damagecounter = true, nostuncancounter = true, shurikenpushnocounter = true }
+    -- the markers on his character: { { kind, names = { [escape] = true } or nil }, ... }
+    function esp.ActiveMarksOn(char)
+        local found = {}
+        if not char then return found end
+        for _, child in ipairs(char:GetChildren()) do
+            local name = child.Name
+            local mark = esp.ActiveMarks[name]
+            if not mark and name:sub(-7) == "counter" and not esp.NotCounterMarks[name] then mark = { "Counters" } end
+            if mark then
+                local names
+                for index = 2, #mark do
+                    names = names or {}
+                    names[esp.Escapes[mark[index]] or false] = true
+                end
+                found[#found + 1] = { kind = mark[1], names = names }
+            end
+        end
+        return found
+    end
+    -- every shown escape on his keys: { icon, left (0 = ready), active, counter }, counters first, then ready ones
+    -- before the ones counting down (the ESP draws counters left of the name, the rest right of it)
+    function esp.DodgeList(plr)
+        esp.DodgeCooldown(plr) -- (refreshes the slot cache)
+        local cached = esp.DodgeCache[plr]
+        if not cached then return nil end
+        local kinds = settings.DodgeKinds or {}
+        local marks = esp.ActiveMarksOn(plr.Character)
+        local list, seen = {}, {}
+        for _, item in ipairs(cached.list) do
+            local v, escape = item.value, item.escape
+            if kinds[escape.kind] and not seen[escape] and v.Parent and v:IsA("ValueBase") then
+                seen[escape] = true
+                list[#list + 1] = { escape = escape, icon = escape.icon, left = math.max(tonumber(v.Value) or 0, 0), counter = escape.kind == "Counters", kind = escape.kind }
+            end
+        end
+        for _, mark in ipairs(marks) do
+            local pick
+            for _, entry in ipairs(list) do -- a skill the marker names
+                if mark.names and mark.names[entry.escape] then pick = entry break end
+            end
+            if not pick and not mark.names then -- else the one of its kind used last
+                for _, entry in ipairs(list) do
+                    if entry.kind == mark.kind and (not pick or entry.left > pick.left) then pick = entry end
+                end
+            end
+            if pick then pick.active = true end
+        end
+        table.sort(list, function(a, b)
+            if a.counter ~= b.counter then return a.counter end
+            if (a.left > 0) ~= (b.left > 0) then return a.left == 0 end
+            return a.left < b.left
+        end)
+        return #list > 0 and list or nil
     end
 
     EspKit.Create({
@@ -2886,13 +2945,23 @@ do
                 Flag = "esp_dodgekinds",
                 Multi = true,
                 Items = { "Dodges", "Substitutions", "Warps", "Counters" },
-                Default = { "Dodges" },
+                Default = { "Dodges", "Counters" },
                 Callback = function(list)
                     local kinds = {}
                     for _, kind in ipairs(type(list) == "table" and list or {}) do
                         kinds[kind] = true
                     end
                     settings.DodgeKinds = kinds
+                    esp.StyleRevision = (esp.StyleRevision or 0) + 1
+                end,
+            })
+            InfoCard:Toggle({
+                Title = "Active text",
+                Desc = "Writes Active over an escape while it is up",
+                Flag = "esp_dodgeactive",
+                Default = true,
+                Callback = function(value)
+                    settings.DodgeActiveText = value
                     esp.StyleRevision = (esp.StyleRevision or 0) + 1
                 end,
             })
@@ -2958,6 +3027,7 @@ do
                     distance = 42,
                     dodge = (esp.DodgeCooldown(LocalPlayer)),
                     dodgeIcon = select(2, esp.DodgeCooldown(LocalPlayer)),
+                    escapes = esp.DodgeList(LocalPlayer),
                 }
             end,
             Controls = {
