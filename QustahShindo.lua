@@ -74,7 +74,7 @@ stopMentorBoss()
 if env.QustahShindoCore and env.QustahShindoCore.Unload then pcall(env.QustahShindoCore.Unload) end
 
 ----- Mentor boss (headless) -----
--- The 5th mentor task takes you to the training boss map (workspace.bossbattle). While Farm › Mentor › Auto mentor is
+-- The 5th mentor task takes you to the training boss map (workspace.bossbattle). While Farm › Daily › Auto mentor is
 -- on (the file below exists), the hub opens there without its window: it only teleports above each NPC, sets its
 -- health to its negative (as the kill aura does) and presses M1. When the boss dies the game sends you back, and the
 -- hub queued for that teleport opens normally and carries on with the next mentor task.
@@ -282,10 +282,20 @@ end
 -- Re-open the hub after a teleport. It is queued the moment a teleport starts (LocalPlayer.OnTeleport, as Infinite
 -- Yield's keepiy does), not when asked: on some executors a queue made long before is pushed out by scripts queued
 -- after it.
-local function queueHub()
+-- Several features ask for it (Re-execute, Auto mentor, the sniper...), each under its own name: one that is switched
+-- off (hubQueue.drop) does not stop the hub from opening for the others.
+hubQueue.owners = {}
+local function queueHub(owner)
+    hubQueue.owners[owner] = true
     if env.QustahLoaderQueued then return end -- (the loader already does, for every game)
     if not queue or not (isfile and writefile and delfile) then return end
     if queuePermission(hubStopFile, true) then hubQueue.wanted = true end
+end
+function hubQueue.drop(owner)
+    hubQueue.owners[owner] = nil
+    if next(hubQueue.owners) ~= nil then return end
+    hubQueue.wanted = false
+    queuePermission(hubStopFile, false)
 end
 function hubQueue.now()
     if hubQueue.done or not hubQueue.wanted or env.QustahLoaderQueued then return end
@@ -537,7 +547,7 @@ end
 -- Codes: the game's code box (Main.Customization.Codes) sends what is typed as startevent "addtwitter"; a code the
 -- server takes lands in statz.twitter under its own name, which is how a working code is told from a wrong or old one
 -- (one table: the main chunk is near Lua's 200 locals)
-local Codes = { results = {} } -- results: code -> last result this session
+local Codes = { results = {}, file = "QustahShindo/codes.json" } -- results: code -> last result
 function Codes.list()
     local st = statz()
     return st and st:FindFirstChild("twitter")
@@ -558,20 +568,56 @@ function Codes.try(code)
     end
     return "invalid"
 end
--- the codes the wiki lists as active (code, reward); the Codes card has an Enter button for each one not entered yet
+-- the codes listed as active on 24 Dec 2026 (code, reward); the Codes card has an Enter button for each one not entered yet
 Codes.active = {
     { "6Years0fSHINDOLIFE!", "150k RC + 300 spins" },
+    { "2mLikesC0d3d!", "40k RC + 400 spins" },
+    { "FACEIDFIXUPD!", "15k RC + 150 spins" },
     { "ThankYouForPatience250Patch!", "10k RC + 100 spins" },
     { "NewBugPatchandFixes250!", "10k RC + 100 spins" },
+    { "NewFREEFALLings2026!", "10k RC + 100 spins" },
+    { "20NewCloaksAdded!", "10k RC + 100 spins" },
     { "FixUpdateIsOutEarly!", "10k RC + 100 spins" },
     { "FixingShindoBuggyTimes!", "10k RC + 100 spins" },
     { "TickDamageBugs!", "10k RC + 100 spins" },
+    { "LetsGOOOO40k!", "10k RC + 100 spins" },
     { "PatchUpdate249point5!", "10k RC + 100 spins" },
-    { "FACEIDFIXUPD!", "15k RC + 150 spins" },
-    { "2mLikesC0d3d!", "40k RC + 400 spins" },
+    { "FutureAndRELLSeas!", "5k RC + 50 spins" },
+    { "IsTheNextinLine!", "5k RC + 50 spins" },
+    { "ItsTrulyLegendary!", "5k RC + 50 spins" },
+    { "OneOfaKind!", "5k RC + 50 spins" },
+    { "ThisPlatformaintReady!", "5k RC + 50 spins" },
+    { "TheCommunitygonnaEat!", "5k RC + 50 spins" },
+    { "BoredomWillBeRescued!", "5k RC + 50 spins" },
+    { "WePerfectedRELLSeas!", "5k RC + 50 spins" },
+    { "forTheFuture!", "5k RC + 50 spins" },
+    { "ofOurGames!", "5k RC + 50 spins" },
+    { "beforeWerecord!", "5k RC + 50 spins" },
+    { "RELLSeasMovie3!", "5k RC + 50 spins" },
+    { "theWorkloadSeems!", "5k RC + 50 spins" },
+    { "neverENDING!", "5k RC + 50 spins" },
     { "RELLGIFTsc!", "Server Creator" },
     { "RELLGIFTbag!", "Bloodline Bag" },
 }
+-- the codes that didn't work are remembered over sessions (file: a list of them), shown last with "Didn't work"
+pcall(function()
+    if not (isfile and readfile and isfile(Codes.file)) then return end
+    for _, code in ipairs(HttpService:JSONDecode(readfile(Codes.file))) do
+        Codes.results[code] = "invalid"
+    end
+end)
+function Codes.save()
+    if not writefile then return end
+    local failed = {}
+    for _, item in ipairs(Codes.active) do
+        if Codes.results[item[1]] == "invalid" then failed[#failed + 1] = item[1] end
+    end
+    local ok, err = pcall(function()
+        if makefolder and isfolder and not isfolder("QustahShindo") then makefolder("QustahShindo") end
+        writefile(Codes.file, HttpService:JSONEncode(failed))
+    end)
+    if not ok then hubError("Codes save", err) end
+end
 local function setValue(getter, value, label)
     local ok, err = pcall(function()
         local obj = getter()
@@ -858,6 +904,7 @@ local defaultFlags = {
     ["sc rarity"] = "All",
     ["sc maps"] = {},
     ["sc categories"] = {},
+    ["sn on"] = false,
     -- Spin
     ["is autosave"] = true,
     ["is bl on"] = false,
@@ -873,27 +920,28 @@ local defaultFlags = {
     ["is race on"] = false,
     ["is race on list"] = {},
     ["is reset"] = 0,
-    ["rell delay"] = 1,
+    ["rell delay"] = 0.3,
     ["rell queue"] = true,
     -- Combat
-    ["fov color"] = "FFFFFF",
-    ["fov filled"] = false,
-    ["fov fillcolor"] = "FFFFFF",
-    ["fov fillopacity"] = 25,
+    ["fov color"] = { Color = "000000", Alpha = 0.5 },
+    ["fov filled"] = true,
+    ["fov fillcolor"] = "000000",
+    ["fov fillopacity"] = 20,
     ["fov origin"] = "Mouse",
-    ["fov radius"] = 120,
+    ["fov radius"] = 85,
     ["fov show"] = true,
-    ["fov sides"] = 64,
-    ["fov thick"] = 1,
+    ["fov sides"] = 100,
+    ["fov thick"] = 2,
     ["fov tline"] = false,
     ["sa enabled"] = { Value = false },
     ["sa hitchance"] = 100,
     ["sa infrange"] = false,
     ["sa maxdist"] = 1000,
-    ["sa part"] = "Head",
-    ["sa predict"] = false,
-    ["sa predstr"] = 100,
+    ["sa part"] = "Torso",
+    ["sa predict"] = true,
+    ["sa predstr"] = 85,
     ["sa priority"] = "Mouse",
+    ["sa spread"] = 5,
     ["sa vischeck"] = false,
     -- Visuals
     ["esp chams"] = true,
@@ -924,6 +972,9 @@ local defaultFlags = {
     ["esp throttle"] = false,
     ["esp tsize"] = 14,
     ["esp user"] = true,
+    ["fx lightningfix"] = true,
+    ["fx satorifix"] = true,
+    ["fx susanoofix"] = true,
     -- Player
     ["cc rb"] = false,
     ["cc rb interval"] = 1,
@@ -1020,6 +1071,25 @@ do
     local entering = {}
     local shownCodes
     local refreshCodes, activeList
+    -- enters one code of the list and notes the result; nil when it is being entered already
+    local function enter(item)
+        local code = item.Code
+        if entering[code] then return nil end
+        entering[code] = true
+        activeList:SetDesc(item.Title, "Entering...")
+        local ok, result = pcall(Codes.try, code)
+        entering[code] = nil
+        if not ok then
+            hubError("Codes", result)
+            result = nil
+        else
+            Codes.results[code] = result
+            Codes.save()
+        end
+        shownCodes = nil
+        pcall(refreshCodes)
+        return result
+    end
     activeList = codeTabs.Active:ItemList({
         Icon = false,
         Search = false,
@@ -1028,23 +1098,64 @@ do
         Empty = "All active codes entered",
         Items = {},
         Callback = function(item)
-            local code = item.Code
-            if entering[code] then return end
-            entering[code] = true
-            activeList:SetDesc(item.Title, "Entering...")
             task.spawn(function()
-                local result = Codes.try(code)
-                Codes.results[code] = result
-                entering[code] = nil
+                local result = enter(item)
                 if result == "accepted" then
-                    notify("Codes", code .. " accepted: " .. item.Reward, "gift", "success")
+                    notify("Codes", item.Code .. " accepted: " .. item.Reward, "gift", "success")
                 elseif result == "invalid" then
-                    notify("Codes", code .. " didn't work (expired?)", "gift", "warning")
+                    notify("Codes", item.Code .. " didn't work (expired?)", "gift", "warning")
                 elseif result == "sent" then
-                    notify("Codes", "Entered " .. code, "gift")
+                    notify("Codes", "Entered " .. item.Code, "gift")
                 end
-                shownCodes = nil
-                pcall(refreshCodes)
+            end)
+        end,
+    })
+    -- Enter all: one after the other, a second apart; pressed again it stops. The ones that already didn't work are
+    -- left out, unless there is nothing else.
+    local all = { running = false }
+    all.button = codeTabs.Active:Button({
+        Title = "Enter all",
+        Style = "Primary",
+        Done = false,
+        Callback = function()
+            if all.running then
+                all.running = false
+                return
+            end
+            local todo, failed = {}, {}
+            for _, item in ipairs(Codes.active) do
+                if not Codes.isUsed(item[1]) then
+                    local list = Codes.results[item[1]] == "invalid" and failed or todo
+                    list[#list + 1] = { Title = item[1], Code = item[1], Reward = item[2] }
+                end
+            end
+            if #todo == 0 then todo = failed end
+            if #todo == 0 then return notify("Codes", "All active codes entered", "gift") end
+            all.running = true
+            task.spawn(function()
+                local worked, didnt, sent = 0, 0, 0
+                for i, item in ipairs(todo) do
+                    if not (hub.Running and all.running) then break end
+                    all.button:SetTitle(("Stop (%d/%d)"):format(i, #todo))
+                    local result = enter(item)
+                    if result == "accepted" then
+                        worked = worked + 1
+                    elseif result == "invalid" then
+                        didnt = didnt + 1
+                    elseif result == "sent" then
+                        sent = sent + 1
+                    end
+                    if i < #todo and all.running then task.wait(1) end
+                end
+                all.running = false
+                if not hub.Running then return end
+                all.button:SetTitle("Enter all")
+                notify(
+                    "Codes",
+                    sent > 0 and (sent .. " sent") or ("%d worked, %d didn't"):format(worked, didnt),
+                    "gift",
+                    (worked > 0 or sent > 0) and "success" or "warning"
+                )
             end)
         end,
     })
@@ -1059,16 +1170,21 @@ do
         table.sort(names, function(a, b)
             return a:lower() < b:lower()
         end)
-        local left = {}
+        local left, failed = {}, {} -- (the ones that didn't work go last)
         for _, item in ipairs(Codes.active) do
             if not (used and used:FindFirstChild(item[1])) then
-                left[#left + 1] = {
+                local didnt = Codes.results[item[1]] == "invalid"
+                local list = didnt and failed or left
+                list[#list + 1] = {
                     Title = item[1],
-                    Desc = Codes.results[item[1]] == "invalid" and "Didn't work" or item[2],
+                    Desc = didnt and "Didn't work" or item[2],
                     Code = item[1],
                     Reward = item[2],
                 }
             end
+        end
+        for _, row in ipairs(failed) do
+            left[#left + 1] = row
         end
         local leftKey = {}
         for i, row in ipairs(left) do
@@ -1092,7 +1208,8 @@ end
 -- A card's live state on the right of its title row, its title dot green while it runs (yellow while it waits), and
 -- with meta ({ Tab }) the same state on the Dashboard's Modules list. read() returns the text and "success"
 -- (running), "warning" (on, waiting) or nil (off, the title row then stays empty unless it has something to say);
--- it is asked twice a second and only changes redraw.
+-- it is asked twice a second and only changes redraw. meta.Show = function(text): shown there instead of in the title
+-- row (a card with tabs up there has no room for a sentence).
 local function liveStatus(card, name, read, meta)
     local head = card:HeaderText({ Text = "", Color = "muted" })
     local shown
@@ -1101,7 +1218,7 @@ local function liveStatus(card, name, read, meta)
         text = tostring(text or "")
         if shown == text .. "|" .. tostring(role) then return end
         shown = text .. "|" .. tostring(role)
-        head:Set(text)
+        if meta and meta.Show then meta.Show(role and text or nil) else head:Set(text) end
         head:SetColor(role or "muted")
         card:SetDot(role)
         if meta then Window:SetModule(name, role and "On" or "Off", role and text or nil, meta) end
@@ -1512,15 +1629,17 @@ do
     end
 
     -- Hit chance and spread are rolled once per shot window (0.1 s), and again on every new click.
-    local Roll = { t = -math.huge, passed = true, x = 0, y = 0, z = 0, rng = Random.new() }
+    -- (math.random, not Random:NextNumber(), and no other method call either: this runs inside the __namecall hook, and a
+    -- method call there changes the name of the game's own call, which is passed on when hit chance lets a shot miss)
+    local Roll = { t = -math.huge, passed = true, x = 0, y = 0, z = 0 }
     local function roll()
         local chance = settings.SA_HitChance
         if chance <= 0 then return false end
         local now = os.clock()
         if now - Roll.t > 0.1 then
             Roll.t = now
-            Roll.passed = chance >= 100 or Roll.rng:NextNumber(0, 100) < chance
-            Roll.x, Roll.y, Roll.z = Roll.rng:NextNumber(-1, 1), Roll.rng:NextNumber(-1, 1), Roll.rng:NextNumber(-1, 1)
+            Roll.passed = chance >= 100 or math.random() * 100 < chance
+            Roll.x, Roll.y, Roll.z = math.random() * 2 - 1, math.random() * 2 - 1, math.random() * 2 - 1
         end
         return Roll.passed
     end
@@ -1530,7 +1649,7 @@ do
         local spread = settings.SA_Spread or 0
         if spread > 0 and part and part.Parent then
             local half = part.Size * 0.5 * (spread / 100)
-            pos = pos + part.CFrame:VectorToWorldSpace(Vector3.new(Roll.x * half.X, Roll.y * half.Y, Roll.z * half.Z))
+            pos = pos + part.CFrame.Rotation * Vector3.new(Roll.x * half.X, Roll.y * half.Y, Roll.z * half.Z)
         end
         return pos
     end
@@ -2162,12 +2281,35 @@ do
 
     ----- Server -----
 
-    local function rejoin()
-        if #Players:GetPlayers() <= 1 then
-            TeleportService:Teleport(game.PlaceId, LocalPlayer)
-        else
-            TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+    -- A teleport of the hub that Roblox turned down (the server filled up, closed...) is tried again: `go` gets the number
+    -- of the try. Up to 5 tries, 3 s apart (15 s when Roblox says there were too many).
+    hubQueue.trip = { left = 0, try = 0, at = -math.huge }
+    function hubQueue.trip.start(go)
+        hubQueue.trip.go, hubQueue.trip.try, hubQueue.trip.left, hubQueue.trip.at = go, 1, 4, os.clock()
+        go(1)
+    end
+    hubConnect(TeleportService.TeleportInitFailed, function(plr, result)
+        if (plr ~= nil and plr ~= LocalPlayer) or not hubQueue.trip.go or os.clock() - hubQueue.trip.at > 60 then return end
+        if hubQueue.trip.left <= 0 then
+            hubQueue.trip.go = nil
+            return notify("Teleport", "Didn't work after 5 tries", "server-off", "warning")
         end
+        hubQueue.trip.left, hubQueue.trip.try, hubQueue.trip.at = hubQueue.trip.left - 1, hubQueue.trip.try + 1, os.clock()
+        local go, try = hubQueue.trip.go, hubQueue.trip.try
+        task.delay(result == Enum.TeleportResult.Flooded and 15 or 3, function()
+            if hub.Running and hubQueue.trip.go == go and hubQueue.trip.try == try then go(try) end
+        end)
+    end)
+
+    local function rejoin()
+        hubQueue.trip.start(function(try)
+            -- (after two failed tries this server is most likely gone: any server of the place)
+            if #Players:GetPlayers() <= 1 or try > 2 then
+                TeleportService:Teleport(game.PlaceId, LocalPlayer)
+            else
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+            end
+        end)
     end
     local function fetchServers()
         local list, cursor = {}, nil
@@ -2200,26 +2342,28 @@ do
                 notify("Server hop", "No suitable server found", "server-off", "warning")
                 return
             end
-            local pick
+            local sorted = mode == "Low players" or mode == "Lowest ping"
             if mode == "Low players" then
                 table.sort(list, function(a, b)
                     return (a.playing or 0) < (b.playing or 0)
                 end)
-                pick = list[1]
             elseif mode == "Lowest ping" then
                 table.sort(list, function(a, b)
                     return (a.ping or 9999) < (b.ping or 9999)
                 end)
-                pick = list[1]
-            else
-                pick = list[math.random(1, #list)]
             end
-            notify(
-                "Server hop",
-                ("Joining a server with %d/%d players"):format(pick.playing or 0, pick.maxPlayers or 0),
-                "shuffle"
-            )
-            if hub.Running then TeleportService:TeleportToPlaceInstance(game.PlaceId, pick.id, LocalPlayer) end
+            hubQueue.trip.start(function() -- (each try takes another server off the list)
+                local pick = table.remove(list, sorted and 1 or math.random(1, math.max(#list, 1)))
+                if not pick then
+                    return notify("Server hop", "No suitable server found", "server-off", "warning")
+                end
+                notify(
+                    "Server hop",
+                    ("Joining a server with %d/%d players"):format(pick.playing or 0, pick.maxPlayers or 0),
+                    "shuffle"
+                )
+                if hub.Running then TeleportService:TeleportToPlaceInstance(game.PlaceId, pick.id, LocalPlayer) end
+            end)
         end)
         -- Coalesce staff checks that finish just after the first request.
         task.delay(ok and 3 or 0, function()
@@ -3323,7 +3467,7 @@ do
                 end
             end
             local function watch(v)
-                if watched[v] then return end
+                if watched[v] or not v:FindFirstAncestor("combat") then return end -- (all three live in there)
                 local list = { v:GetPropertyChangedSignal("Name"):Connect(function()
                     apply(v)
                 end) }
@@ -3339,7 +3483,10 @@ do
                 for v in pairs(watched) do
                     unwatch(v)
                 end
-                for _, v in ipairs(char:GetDescendants()) do
+                if links.added then links.added:Disconnect() end
+                if links.removed then links.removed:Disconnect() end
+                local combat = char:FindFirstChild("combat")
+                for _, v in ipairs(combat and combat:GetDescendants() or {}) do
                     watch(v)
                 end
                 links.added = char.DescendantAdded:Connect(watch)
@@ -3353,10 +3500,13 @@ do
                 if elapsed < 0.05 then return end
                 elapsed = 0
                 local char = p.Character
-                if char then
-                    for _, v in ipairs(char:GetDescendants()) do
-                        apply(v)
-                    end
+                local combat = char and char:FindFirstChild("combat")
+                local inner = combat and combat:FindFirstChild("combat")
+                for _, v in ipairs(combat and combat:GetChildren() or {}) do
+                    apply(v)
+                end
+                for _, v in ipairs(inner and inner:GetChildren() or {}) do
+                    apply(v)
                 end
             end)
             if p.Character then bind(p.Character) end
@@ -3975,9 +4125,9 @@ do
                 DependsOn = { Flag = "p_zoom", Mode = "Hide", Reason = "" },
                 Callback = set("MaxZoom"),
             })
-            -- FPS cap through the executor's setfpscap (0 = no cap). "Default" applies the Roblox menu's Maximum Frame Rate
-            -- (UserGameSettings.FramerateCap; 60 where the executor can't read it): Roblox sometimes drops to 60 on its own
-            -- whatever the menu says, so the cap is checked again every 2 s (getfpscap) and when the menu value changes.
+            -- FPS cap through the executor's setfpscap (0 = no cap). "Default" is hands off: the cap that was there before
+            -- the hub set one comes back (another unlocker's, or the Roblox menu's: UserGameSettings.FramerateCap, 60 where
+            -- it can't be read). Only Roblox's own drop to 60 under a higher menu value is put right (every 2 s).
             -- "Low FPS in background" caps at 15 while the Roblox window is not focused, then puts the chosen cap back
             local fpsCaps = { Unlimited = 0 }
             local fpsItems = { "Default" }
@@ -3998,8 +4148,22 @@ do
                 if fps.lowInBackground and fps.unfocused then return 15 end
                 return fpsCaps[fps.choice] or menuCap()
             end
+            local function currentCap()
+                local ok, cap = pcall(function()
+                    return getfpscap()
+                end)
+                return ok and tonumber(cap) or nil
+            end
             local function applyFps()
-                if setfpscap then pcall(setfpscap, targetFps()) end
+                if not setfpscap then return end
+                if fpsCaps[fps.choice] or (fps.lowInBackground and fps.unfocused) then
+                    if not fps.set then fps.before = currentCap() end
+                    fps.set = true
+                    pcall(setfpscap, targetFps())
+                elseif fps.set then
+                    fps.set = false
+                    pcall(setfpscap, fps.before or menuCap())
+                end
             end
             local function needCap(name)
                 notify(name, "Ur executor has no setfpscap", "triangle-alert", "warning")
@@ -4037,14 +4201,20 @@ do
             pcall(function()
                 local gameSettings = UserSettings():GetService("UserGameSettings")
                 hubConnect(gameSettings:GetPropertyChangedSignal("FramerateCap"), function()
-                    if fps.choice == "Default" then applyFps() end
+                    fps.before = nil
+                    if not fps.set and setfpscap then pcall(setfpscap, menuCap()) end
                 end)
             end)
             hubConnect(RunService.Heartbeat, function()
                 if not (setfpscap and getfpscap) or os.clock() < fps.nextCheck then return end
                 fps.nextCheck = os.clock() + 2
-                local ok, current = pcall(getfpscap)
-                if ok and tonumber(current) and current ~= targetFps() then applyFps() end
+                local current = currentCap()
+                if not current then return end
+                if fps.set then
+                    if current ~= targetFps() then pcall(setfpscap, targetFps()) end
+                elseif current == 60 and menuCap() > 60 then -- (any other cap is somebody else's: left alone)
+                    pcall(setfpscap, menuCap())
+                end
             end)
             -- Disable 3D render: RunService:Set3dRenderingEnabled(false); the world stops drawing, the game keeps running.
             -- The hub's backdrop (theme colour and texture) covers the blank screen under the menu
@@ -4062,7 +4232,8 @@ do
                 end,
             })
             hub.Cleanup[#hub.Cleanup + 1] = function()
-                if setfpscap then pcall(setfpscap, menuCap()) end
+                fps.choice, fps.lowInBackground = "Default", false
+                applyFps()
                 if renderOff then pcall(RunService.Set3dRenderingEnabled, RunService, true) end
             end
         end
@@ -4192,6 +4363,7 @@ do
                 rejoin()
                 return
             end
+            hubQueue.trip.go = nil -- (ur own pick: an earlier hop is not tried again over it)
             notify(
                 "Server",
                 ("Joining a server with %d/%d players"):format(server.playing or 0, server.maxPlayers or 0),
@@ -4272,9 +4444,10 @@ do
         Desc = queue and "Hub opens again after a tp" or "Ur executor can't do this (no queue_on_teleport)",
         Callback = function(on)
             if on then
-                queueHub()
+                queueHub("reexecute")
             else
-                queuePermission(hubStopFile, false)
+                hubQueue.owners.once = nil -- (a map trip or a spin reset that asked for one teleport)
+                hubQueue.drop("reexecute")
             end
         end,
     })
@@ -4358,7 +4531,7 @@ do
         local ok, why = hub.Maps.canEnter(placeId)
         if not ok then return false, why end
         if private and not hub.Maps.hasPass() then return false, "No Server Creator pass" end
-        queueHub()
+        queueHub("once")
         fire(private and "createprivateserver" or "rpgteleport", placeId)
         return true
     end
@@ -4446,7 +4619,6 @@ end
 do
     local Farm = Tabs.Farm
     local QuestPage = Farm:Page("Quests")
-    local MentorPage = Farm:Page("Mentor", { Compact = true })
     local DailyPage = Farm:Page("Daily", { Compact = true })
 
     local farm = {
@@ -5096,10 +5268,15 @@ do
         QuestPage:Warning("Missions only work on a map (now: " .. placeName() .. ").", { Level = "info" })
     end
 
+    -- the Daily page's cards, in the order they stand: Auto daily left; Daily tracker, then Mentor right
+    local autoDailyCard = DailyPage:Card({ Title = "Auto daily", Icon = "calendar", Side = "Left" })
+    local trackerCard = DailyPage:Card({ Title = "Daily tracker", Icon = "list-checks", Side = "Right" })
+
     ----- Mentor -----
     local mentors = { "Narumaki", "Jiso Seishin", "Shindai Akuma", "Ryuji Kenichi", "Bruce Kenichi" }
     do
-        local mentorCard = MentorPage:Card({ Title = "Mentor", Icon = "graduation-cap" })
+        -- (one card, under the Daily tracker: titled with your mentor's name)
+        local mentorCard = DailyPage:Card({ Title = "Mentor", Icon = "graduation-cap", Side = "Right" })
         local mentorTabs = mentorCard:Tabs({ "Auto", "Kenjutsu" })
         -- Auto mentor: takes your mentor's next training when none is running and does it (push-ups, tree jumps, accuracy,
         -- deflecting). The fifth (boss) runs on the boss map without the menu; see "Mentor boss (headless)" at the top.
@@ -5116,43 +5293,15 @@ do
                 pcall(function()
                     if v then
                         writefile(mentorAutoFile, "1")
-                        queueHub()
+                        queueHub("mentor")
                     elseif isfile(mentorAutoFile) then
                         delfile(mentorAutoFile)
                     end
                 end)
+                if not v and hubQueue.owners.mentor then hubQueue.drop("mentor") end
             end,
         })
         local todayBar = mentorTabs.Auto:Progress({ Title = "Today", Steps = 5, Value = 0 })
-        mentorTabs.Auto:Button({
-            Title = "Go to mentor",
-            Style = "Primary",
-            Callback = function()
-                local sensei = workspace:FindFirstChild("sensei")
-                if sensei and sensei:FindFirstChild("missions") then
-                    -- your own mentor first (only it trains you), else the one on this map
-                    local mine = myMentor()
-                    local order = { mine }
-                    for _, name in ipairs(mentors) do
-                        if name ~= mine then order[#order + 1] = name end
-                    end
-                    for _, name in ipairs(order) do
-                        local g = sensei.missions:FindFirstChild(name)
-                        if g then
-                            talkTo(g)
-                            return notify("Mentor", name .. " talked to", "graduation-cap")
-                        end
-                    end
-                    if mine then return notify("Mentor", mine .. " is not on this map", "triangle-alert", "warning") end
-                end
-                local ken = workspace:FindFirstChild("Ken Mentor")
-                if ken and ken:FindFirstChild("HumanoidRootPart") then
-                    tpTo(ken.HumanoidRootPart.CFrame + Vector3.new(-6, 4, 0))
-                    return notify("Mentor", "Went to Ken Mentor", "graduation-cap")
-                end
-                notify("Mentor", "No mentor on this map", "triangle-alert", "warning")
-            end,
-        })
 
         -- Kenjutsu: each slot trains its style up to 5 (statz.genkailevel["<style>trainer"].exp), as the game's own Train
         -- buttons check; slot 2 needs the second kenjutsu slot (statz.unlocked.kenjutsuslot2)
@@ -5202,7 +5351,6 @@ do
             end,
         })
 
-        -- your mentor: the card is titled with its name
         local taskNames = {
             punch = "Push-ups",
             tree = "Tree jumps",
@@ -5213,8 +5361,8 @@ do
         local function clock(seconds)
             return string.format("%d:%02d", math.floor(seconds / 3600), math.floor(seconds % 3600 / 60))
         end
-        local mineCard = MentorPage:Card({ Title = "Mentor", Icon = "activity", Side = "Right" })
-        liveStatus(mineCard, "Mentor", function()
+        local mentorStatus, refreshMentor -- (what Auto mentor is doing: written in the Next row, see refreshMentor)
+        liveStatus(mentorCard, "Mentor", function()
             if not farm.MentorAuto then return nil end
             local running, _, starting = mentorMission()
             if running and starting then return taskNames[running] .. " soon", "accent" end
@@ -5227,10 +5375,16 @@ do
             if why == "done" then return "Done today", "muted" end
             if hub.MentorElsewhere then return "Mentor on another map", "warning" end
             return "Waiting for a mission", "warning"
-        end, { Tab = "Farm" })
+        end, {
+            Tab = "Farm",
+            Show = function(text)
+                mentorStatus = text
+                if refreshMentor then refreshMentor() end
+            end,
+        })
         local missionNote = "" -- time left, or "Starting in 7s" (after the numbers)
         local missionActive = false
-        local missionBar = mineCard:Progress({
+        local missionBar = mentorTabs.Auto:Progress({
             Title = "Current mission",
             Value = 0,
             Max = 1,
@@ -5242,8 +5396,36 @@ do
                     .. (missionNote ~= "" and (" · " .. missionNote) or "")
             end,
         })
-        local nextRow = mineCard:Info({ Title = "Next", Value = "-" })
-        local resetRow = mineCard:Info({ Title = "Reset", Value = "-" })
+        local nextRow = mentorTabs.Auto:Info({ Title = "Next", Value = "-" })
+        mentorTabs.Auto:Button({
+            Title = "Go to mentor",
+            Style = "Primary",
+            Callback = function()
+                local sensei = workspace:FindFirstChild("sensei")
+                if sensei and sensei:FindFirstChild("missions") then
+                    -- your own mentor first (only it trains you), else the one on this map
+                    local mine = myMentor()
+                    local order = { mine }
+                    for _, name in ipairs(mentors) do
+                        if name ~= mine then order[#order + 1] = name end
+                    end
+                    for _, name in ipairs(order) do
+                        local g = sensei.missions:FindFirstChild(name)
+                        if g then
+                            talkTo(g)
+                            return notify("Mentor", name .. " talked to", "graduation-cap")
+                        end
+                    end
+                    if mine then return notify("Mentor", mine .. " is not on this map", "triangle-alert", "warning") end
+                end
+                local ken = workspace:FindFirstChild("Ken Mentor")
+                if ken and ken:FindFirstChild("HumanoidRootPart") then
+                    tpTo(ken.HumanoidRootPart.CFrame + Vector3.new(-6, 4, 0))
+                    return notify("Mentor", "Went to Ken Mentor", "graduation-cap")
+                end
+                notify("Mentor", "No mentor on this map", "triangle-alert", "warning")
+            end,
+        })
         -- the running training: min / max (the server's count), time left in s, and its "Starting in" text while it counts down
         local function missionAmounts()
             local task, mission, starting = mentorMission()
@@ -5259,27 +5441,31 @@ do
                 or (timeLeft and string.format("%d:%02d left", math.floor(timeLeft / 60), timeLeft % 60) or "")
             return amount, maxAmount, task
         end
-        local function refreshMentor()
+        function refreshMentor()
             local mine = myMentor()
-            mineCard:SetTitle(mine or "No mentor")
+            mentorCard:SetTitle(mine or "Mentor")
             local nextTask, why, today = mentorNext(mine)
             today = today or 0
             if why == "done" or today >= 5 then noteMentorDone(mine) end
             todayBar:Set(math.min(today, 5))
             todayBar:SetColor(today >= 5 and "live" or nil)
             local left = mine and resetLeft(mine)
+            -- one row: "Next  Accuracy (3/5)", with Auto mentor on "Now  Waiting for a mission · Accuracy (3/5)", and
+            -- once today's five are done "Done today · resets in ~6:12"
+            local upNext = "-"
             if why == "maxed" then
-                nextRow:Set("Maxed out")
+                upNext = "Maxed out"
             elseif why == "done" or today >= 5 then
-                nextRow:Set("Done today")
+                upNext = "Done today" .. (left and (" · resets in ~" .. clock(left)) or "")
             elseif nextTask then
-                nextRow:Set(taskNames[nextTask] .. " (" .. (today + 1) .. "/5)")
-            else
-                nextRow:Set("-")
+                upNext = taskNames[nextTask] .. " (" .. (today + 1) .. "/5)"
             end
-            resetRow:Set(left and ("~" .. clock(left)) or "-")
+            local busy = mentorStatus ~= nil and why ~= "maxed" and why ~= "done" and today < 5
+            nextRow:SetTitle(busy and "Now" or "Next")
+            nextRow:Set(busy and (mentorStatus .. (nextTask and (" · " .. upNext) or "")) or upNext)
             local amount, maxAmount, task = missionAmounts()
             missionActive = amount ~= nil
+            missionBar:SetVisible(missionActive) -- (only while a training runs)
             missionBar:SetTitle(task and taskNames[task] or "Current mission")
             missionBar:SetMax(amount and maxAmount or 1)
             missionBar:Set(amount or 0)
@@ -5295,7 +5481,7 @@ do
             end
         end
         refreshMentor()
-        loop("Mentor progress", 1, whenVisible(mineCard.frame, refreshMentor))
+        loop("Mentor progress", 1, whenVisible(mentorCard.frame, refreshMentor))
     end
     -- a task runs when its toggle is on or Auto mentor picked it
     local function doing(task)
@@ -5422,7 +5608,6 @@ do
     end
 
     ----- Daily -----
-    local autoDailyCard = DailyPage:Card({ Title = "Auto daily", Icon = "calendar", Side = "Left" })
     autoDailyCard:HeaderButton({
         Title = "Claim all",
         Callback = function() -- claims every daily and main mission
@@ -5503,7 +5688,6 @@ do
         { punch = "dl_m1", rush = "dl_rush", chakra = "dl_chi", treejump = "dl_tree", fightboss = "fightboss" }
     local dailyState = { dl_m1 = "PunchD", dl_rush = "Rush", dl_chi = "Chi", dl_tree = "TreeD" } -- flag -> farm field
     -- Daily Tracker: a bar per daily the game gave you (green once it is done)
-    local trackerCard = DailyPage:Card({ Title = "Daily tracker", Icon = "list-checks", Side = "Right" })
     local trackerHead = trackerCard:HeaderText({ Text = "" })
     local dailyLabels =
         { punch = "M1", rush = "Rush", chakra = "Chi charge", treejump = "Tree jumps", fightboss = "Boss quest" }
@@ -6123,6 +6307,7 @@ do
         },
     })
     -- (the snipe loop lives with the Shindo farm code below and reads hub.ScrollSnipe)
+    hub.ScrollGaveUp = setmetatable({}, { __mode = "k" }) -- scrolls it clicked for 60 s without getting them
     hub.ScrollSnipe = { On = false, Spawn = true, Sniper = false } -- Sniper: on while the scroll sniper is
     settings:Divider({ Title = "Snipe" })
     settings:Toggle({
@@ -6483,7 +6668,11 @@ do
                 sniper.run.done, sniper.run.passCode = nil, nil
             end
             hub.ScrollSnipe.Sniper = v
-            if v then queueHub() end
+            if v then
+                queueHub("sniper")
+            elseif hubQueue.owners.sniper then
+                hubQueue.drop("sniper")
+            end
         end,
     })
     sniper.status = sniperTab:Info({ Title = "Status", Value = "Off" })
@@ -6539,7 +6728,7 @@ do
         -- (the snipe loop runs on this one: setting the flag to the value it already has does not call the toggle
         -- back, so after a teleport it stayed off and the sniper only ever went to the scroll, never grabbed it)
         hub.ScrollSnipe.Sniper = c.On
-        if c.On then queueHub() end -- (as the toggle does: back after a kick, a rejoin or the game's own teleport)
+        if c.On then queueHub("sniper") end -- (as the toggle does: back after a kick, a rejoin or the game's own teleport)
         sniper.loading = false
         sniper.save()
         -- after a hop with da sniper on: the hub opens on its tab, its status in sight (a normal start keeps the
@@ -6607,7 +6796,7 @@ do
     -- below / above, -1000..2000 is out, as the snipe loop and DogeHub check); with `any`, else a model out under
     -- another name with the same game name, else the game's own note for it (one that came after its spawn)
     local function outModel(model)
-        return model ~= nil and hub.ScrollPart(model, model.Parent ~= workspace) ~= nil
+        return model ~= nil and not hub.ScrollGaveUp[model] and hub.ScrollPart(model, model.Parent ~= workspace) ~= nil
     end
     function sniper.find(code, any)
         -- (the stored copy and the one out in the map share the name: every child is looked at, not the first)
@@ -6628,6 +6817,9 @@ do
         -- here even before its model has reached us. Two moves can share a name (the Reaper Spirits: the notes
         -- carry the game's name without the hub's "(Halloween)"), so only a note first seen after this spawn began
         -- counts; a note there when u came in counts once
+        for model in pairs(hub.ScrollGaveUp) do -- (that note is about the one it couldn't take)
+            if model.Parent and nameOf(model.Name) == name then return end
+        end
         local notes = folders[2] and folders[2]:FindFirstChild("DOSPAWM")
         local plain = name:gsub(" %(Halloween%)$", ""):lower()
         local began = sniper.run.spawnedAt or -math.huge
@@ -7040,7 +7232,7 @@ if Tabs.Spin then -- main menu only
         if hub.Running and not env.RELL_RUNNING then fire("arenateleport", places.myHome) end
     end
     local function resetAndRejoin()
-        queueHub()
+        queueHub("once")
         fire("band", "\128")
         task.wait()
         if hub.Running and not env.RELL_RUNNING then TeleportService:Teleport(game.PlaceId, LocalPlayer) end
@@ -7111,8 +7303,21 @@ if Tabs.Spin then -- main menu only
             pending = true
             if cost == 0 or s.spins.Value >= infSpin.ResetAt + cost then
                 sent = cost > 0 or sent
+                -- the next spin only goes once this one has come back (another result, or the spin taken): on a slow
+                -- connection it would otherwise land on top of the one u wanted. No answer in 3 s: go on
+                local before, had, asked = val.Value, s.spins.Value, os.clock()
                 send()
-                task.wait(delay)
+                local limit = cost > 0 and 3 or 1.5
+                while
+                    hub.Running
+                    and infSpin.On[c]
+                    and val.Value == before
+                    and not (cost > 0 and s.spins.Value < had)
+                    and os.clock() - asked < limit
+                do
+                    task.wait()
+                end
+                task.wait(math.max(0.1, delay - (os.clock() - asked)))
             else
                 low = true
             end
@@ -7287,6 +7492,8 @@ if Tabs.Spin then -- main menu only
                 end
                 infSpin.On[onKey] = on
                 persist()
+                local any = infSpin.On.Element or infSpin.On.Bloodline or infSpin.On.Kenjutsu or infSpin.On.Race
+                if not any and hubQueue.owners.infspin then hubQueue.drop("infspin") end
                 if on and placeType ~= "menu" then
                     notify("Inf Spin", "Only works in the main menu", "triangle-alert", "warning")
                 end
@@ -7413,7 +7620,7 @@ if Tabs.Spin then -- main menu only
     })
     row:Button({ Title = "Reset spins", Hold = 0.75, Callback = resetAndRejoin })
     row:Button({ Title = "Save spins", Style = "Soft", Hold = 0.75, Callback = saveAndLeave })
-    if (infSpin.On.Element or infSpin.On.Bloodline or infSpin.On.Kenjutsu) and placeType == "menu" then queueHub() end
+    if (infSpin.On.Element or infSpin.On.Bloodline or infSpin.On.Kenjutsu) and placeType == "menu" then queueHub("infspin") end
     -- Do not let the settings profile (AutoLoad) turn Inf Spin off: restore the json state after a rejoin
     hub.AfterAutoLoad = hub.AfterAutoLoad or {}
     hub.AfterAutoLoad[#hub.AfterAutoLoad + 1] = function()
@@ -7490,6 +7697,15 @@ if Tabs.Spin then -- main menu only
         env.RELL_BOOT_CANCEL = true
         if env.RELLStop then env.RELLStop() end
     end
+    function hub.StopRell()
+        env.RELL_BOOT_CANCEL = true
+        if env.RELLStop then env.RELLStop() end
+        queuePermission(rellStopFile, false)
+        local g = LocalPlayer.PlayerGui:FindFirstChild("QustahRELL")
+        if g then g:Destroy() end
+        Window:SetModule("Auto Spin RELL", "Off", nil, { Tab = "Spin" })
+        notify("Auto Spin RELL", "Stopped, won't run on the next rejoin", "circle-stop")
+    end
     local RellCard =
         RellPage:Card({ Title = "Auto spin RELL", Icon = "frog", Desc = "Spins bloodlines till u get RELL" })
     local rellRow = RellCard:Row({ Widths = { 2, 1 } })
@@ -7512,13 +7728,7 @@ if Tabs.Spin then -- main menu only
         Title = "Stop",
         Style = "Danger",
         Callback = function()
-            env.RELL_BOOT_CANCEL = true
-            if env.RELLStop then env.RELLStop() end
-            queuePermission(rellStopFile, false)
-            local g = LocalPlayer.PlayerGui:FindFirstChild("QustahRELL")
-            if g then g:Destroy() end
-            Window:SetModule("Auto Spin RELL", "Off", nil, { Tab = "Spin" })
-            notify("Auto Spin RELL", "Stopped, won't run on the next rejoin", "circle-stop")
+            hub.StopRell()
         end,
     })
     liveStatus(RellCard, "Auto Spin RELL", function()
@@ -7532,7 +7742,7 @@ if Tabs.Spin then -- main menu only
         Min = 0.3,
         Max = 3,
         Step = 0.1,
-        Default = 1,
+        Default = 0.3,
         Suffix = " s",
         Callback = function(v)
             env.RELL_DELAY = v
@@ -7696,10 +7906,17 @@ do
         if type(a) == "string" and b ~= nil then return b end
         return a
     end
-    local barOf = { character = nil, module = nil, at = -math.huge } -- the block bar module, looked up once per body
+    local barOf = { character = nil, module = nil, at = -math.huge, wait = 3 } -- the block bar module, looked up once per body
     local function blockBar(c)
         if barOf.character == c and barOf.module then return barOf.module end
-        if barOf.character == c and os.clock() - barOf.at < 3 then return nil end
+        -- (not found: again after 3 s, then 6, 12... 60 at most, each look goes through the whole memory)
+        if barOf.character ~= c then
+            barOf.wait = 3
+        elseif os.clock() - barOf.at < barOf.wait then
+            return nil
+        else
+            barOf.wait = math.min(barOf.wait * 2, 60)
+        end
         barOf.character, barOf.at = c, os.clock()
         barOf.module = blockModules(c)[1]
         return barOf.module
@@ -8174,9 +8391,10 @@ do
                         local name = (hub.ScrollName or tostring)(v.Name)
                         local ok, err = pcall(function()
                             -- as DogeHub: on it and clicking every frame until it is yours or gone (taken by anyone,
-                            -- despawned), however long: yours is told by unlocked. One click right after the teleport
+                            -- despawned), 60 s at most: yours is told by unlocked. One click right after the teleport
                             -- can land before the server has u there
                             local first, frames, started, before = true, 0, os.clock(), unlockedCount()
+                            local reached, gaveUp
                             local function got()
                                 return hasScroll(v.Name) or unlockedCount() > before
                             end
@@ -8190,6 +8408,11 @@ do
                             do
                                 if got() then break end
                                 local spent = os.clock() - started
+                                -- 60 s of clicking (or 3 min with the way there): not one u can take, let it go
+                                if spent > 180 or (reached and os.clock() - reached > 60) then
+                                    gaveUp = true
+                                    break
+                                end
                                 -- the hub hidden 5 s, shown 1 s, so it can still be reached while this goes on
                                 if spent % 6 < 5 then
                                     if #hidden == 0 then hidden = hubWindows(false, hidden) end
@@ -8200,6 +8423,7 @@ do
                                 -- within 5 studs of a scroll (or 50 of an NPC) and acts on two of them in 20 s; the
                                 -- click still reaches it from there
                                 if hub.StepTo(sh.CFrame + Vector3.new(0, 7, 0)) then -- (on the way: no click from afar)
+                                    reached = reached or os.clock()
                                     local cd = sh:FindFirstChildWhichIsA("ClickDetector")
                                         or (sh.Parent and sh.Parent:FindFirstChildWhichIsA("ClickDetector"))
                                     if cd and fireclickdetector then pcall(fireclickdetector, cd, 0) end
@@ -8230,12 +8454,16 @@ do
                                 ignored[v] = true
                                 hub.LastGrab = v.Name
                                 notify("Scroll snipe", name .. " collected", "scroll", "success")
+                            elseif gaveUp then
+                                taken[v], hub.ScrollGaveUp[v] = true, true
+                                notify("Scroll snipe", "Can't take " .. name .. ", skipped it", "scroll", "warning")
+                                if hub.ScrollTakenByOther then hub.ScrollTakenByOther() end
                             elseif gone then
                                 taken[v] = true -- (left until the spawn is wholly gone)
                                 notify("Scroll snipe", name .. " taken by someone else", "scroll", "warning")
                                 if hub.ScrollTakenByOther then hub.ScrollTakenByOther() end
                             end
-                            if still and hub.ScrollSnipe.Spawn and (gone or got()) then toSpawn() end
+                            if still and hub.ScrollSnipe.Spawn and (gone or gaveUp or got()) then toSpawn() end
                         end)
                         hub.ScrollBusy, hub.ScrollGrabbing = false, nil
                         if cameraBefore and camera.Parent then
@@ -9157,14 +9385,24 @@ do
                 notify("Buy style", name .. " is already urs, equipped it", "check")
                 return
             end
+            -- (ur RC is not read, the hub doesn't know where the game keeps it: the game's answer tells instead, the
+            -- style in unlocked or its "Not Enough" note)
             local price = style:FindFirstChild("spins") and tonumber(style.spins.Value)
-            local coins = st:FindFirstChild("spins") and tonumber(st.spins.Value)
-            if price and coins and coins < price then
-                notify("Buy style", ("Needs %d RC, u have %d"):format(price, coins), "triangle-alert", "warning")
-                return
-            end
+            local cost = price and (" for %d RC"):format(price) or ""
+            local oldNote = rellCoinOut()
             fire("selectmartialstyle", style)
-            notify("Buy style", price and ("Bought %s for %d RC"):format(name, price) or ("Bought " .. name), "check")
+            task.spawn(function()
+                for _ = 1, 15 do
+                    task.wait(0.2)
+                    local now = statz() and statz():FindFirstChild("unlocked")
+                    if now and now:FindFirstChild(code) then
+                        return notify("Buy style", "Bought " .. name .. cost, "check", "success")
+                    end
+                    if rellCoinOut() and not oldNote then break end
+                end
+                local why = rellCoinOut() and not oldNote and "Not enough RC" .. (price and (", needs %d"):format(price) or "")
+                notify("Buy style", why or (name .. " wasn't bought (RC or its scroll missin?)"), "triangle-alert", "warning")
+            end)
         end,
     })
     showKind(kind)
@@ -10542,6 +10780,18 @@ do
             end
         end
     end
+    -- an object that left the game gets its own values back and is let go of (kept, every effect of a long session would
+    -- stay in memory); one that only moved keeps its entry, one that comes back is handled as new
+    function gfx.forget(object)
+        if not gfx.saved[object] then return end
+        task.defer(function()
+            local saved = gfx.saved[object]
+            if not saved or object:IsDescendantOf(game) then return end
+            for property in pairs(saved) do
+                restoreProperty(object, property)
+            end
+        end)
+    end
     local function gfxAny()
         for _, key in ipairs(gfxKeys) do
             if gfx.on[key] then return true end
@@ -10566,6 +10816,7 @@ do
         end
         for _, root in ipairs(gfxRoots()) do
             watch(gfx.links, "Graphics", root.DescendantAdded, gfxApply)
+            watch(gfx.links, "Graphics", root.DescendantRemoving, gfx.forget)
         end
         task.spawn(function() -- in slices, so a big map does not freeze a frame
             pcall(gfxApply, Lighting)
