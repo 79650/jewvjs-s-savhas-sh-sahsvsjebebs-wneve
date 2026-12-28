@@ -389,19 +389,28 @@ local function realName(inst)
     local v = r and r.Value
     return (type(v) == "string" and v ~= "") and v or nil
 end
+-- clothes have no name in the game, only a code: "access137" reads Accessories 137, "cloak236" Cloak 236
+function Names.cloth(code)
+    local kind, number = tostring(code):match("^(%a+)(%d+)$")
+    local word = kind == "access" and "Accessories" or kind == "cloak" and "Cloak" or nil
+    return word and (word .. " " .. number) or nil
+end
 local function labelFor(code, inst)
     if Names.label[code] then return Names.label[code] end
-    local n = realName(inst)
+    local n = realName(inst) or Names.cloth(code)
     if not n then return code end -- REALNAME not there yet: show the code, cache nothing
     if Names.code[n] and Names.code[n] ~= code then n = n .. " (" .. code .. ")" end -- two entries with the same display name
     Names.label[code], Names.code[n] = n, code
     return n
 end
 local function toCode(x)
-    return Names.code[x] or x
+    if Names.code[x] then return Names.code[x] end
+    local kind, number = tostring(x):match("^(%a+) (%d+)$")
+    local prefix = kind == "Accessories" and "access" or kind == "Cloak" and "cloak" or nil
+    return prefix and (prefix .. number) or x
 end
 local function toLabel(code)
-    return Names.label[code] or code
+    return Names.label[code] or labelFor(code)
 end
 local function mapList(list, fn)
     local out = {}
@@ -617,19 +626,6 @@ function Codes.save()
         writefile(Codes.file, HttpService:JSONEncode(failed))
     end)
     if not ok then hubError("Codes save", err) end
-end
-local function setValue(getter, value, label)
-    local ok, err = pcall(function()
-        local obj = getter()
-        if not obj or not obj:IsA("ValueBase") then error("Value not found", 0) end
-        obj.Value = value
-    end)
-    if ok then
-        notify(label, tostring(value) .. " set", "check")
-    else
-        hubError(label, err)
-        notify(label, "Could not set value (" .. placeName() .. ")", "triangle-alert", "warning")
-    end
 end
 
 -- invisible platform that prevents falling (kept under the feet while farming)
@@ -864,7 +860,7 @@ local defaultFlags = {
     ["ui dock"] = "Side",
     ["ui edge glow"] = false,
     ["ui edge gradient"] = false,
-    ["ui font"] = "Montserrat",
+    ["ui font"] = "Ubuntu",
     ["ui glow"] = true,
     ["ui hud keys"] = false,
     ["ui hud session"] = false,
@@ -877,8 +873,8 @@ local defaultFlags = {
     ["ui sounds"] = false,
     ["ui texture"] = "Marble",
     ["ui textsize"] = "Normal",
-    ["ui theme"] = "OLED",
-    ["ui transparency"] = 5,
+    ["ui theme"] = "Ash",
+    ["ui transparency"] = 2.5,
     -- Farm
     ["dl chi"] = false,
     ["dl m1"] = false,
@@ -989,8 +985,6 @@ local defaultFlags = {
     ["p antiafk"] = true,
     ["p clicktp"] = false,
     ["p noclip"] = false,
-    ["p zoom"] = false,
-    ["p zoommax"] = 10000,
     ["sh antilag"] = false,
     ["sh bounty"] = false,
     ["sh immortal"] = false,
@@ -1028,7 +1022,7 @@ Window = Lib:CreateWindow({
     BlurSize = 20,
     Texture = "Marble",
     EdgeGradient = false,
-    BackgroundTransparency = 0.05,
+    BackgroundTransparency = 0.025,
     Defaults = defaultFlags,
     ResetButtons = false, -- no reset icons (an element can ask for one with Reset = true)
     OnClose = function()
@@ -1047,6 +1041,7 @@ reportFileErrors()
 
 do
     local dashboard = Window:DashboardTab({
+        Title = "Home",
         Icon = "home-2",
         Modules = false,
         Info = {
@@ -1247,13 +1242,12 @@ local pages = {
     Aim = Tabs.Combat:Page("Aim", { Compact = true }),
     Defense = Tabs.Combat:Page("Defense", { Compact = true }),
     Styles = Tabs.Combat:Page("Styles", { Compact = true }),
-    Servers = Tabs.Server:Page("Servers", { Compact = true }),
+    Servers = Tabs.Server:Page("Hop", { Compact = true }),
 }
-local playerPage = Tabs.Player:Page("General")
+local playerPage = Tabs.Player:Page("Main", { Compact = true })
 local movementPage = Tabs.Player:Page("Movement", { Compact = true })
-local mechPage = Tabs.Player:Page("Mechanics", { Compact = true })
-local teleportsPage = Tabs.Server:Page("Teleports")
-local colorsPage = Tabs.Player:Page("Look") -- character colours, rainbow and outfit
+local teleportsPage = Tabs.Server:Page("Teleport")
+local colorsPage = Tabs.Player:Page("Appearance") -- character colours, rainbow and outfit
 
 if placeType == "tournament" then
     Window:Notify({
@@ -1360,8 +1354,6 @@ do
         AntiAfk = true,
         ClickTP = false,
         ClickTPDistance = 500,
-        UnlockZoom = false,
-        MaxZoom = 10000,
         HopMode = "Random",
         -- server
         StaffAlert = false,
@@ -2126,13 +2118,6 @@ do
             add(obj)
         end
     end
-    local originalZoom
-    hub.Cleanup[#hub.Cleanup + 1] = function()
-        if originalZoom then
-            LocalPlayer.CameraMaxZoomDistance = originalZoom
-            originalZoom = nil
-        end
-    end
 
     hubConnect(RunService.Stepped, function()
         if not hub.Running then return end
@@ -2149,18 +2134,6 @@ do
             end
         elseif NoClip.character then
             stopNoClip()
-        end
-    end)
-
-    hubConnect(RunService.Heartbeat, function()
-        if not hub.Running then return end
-        if originalZoom and not settings.UnlockZoom then
-            LocalPlayer.CameraMaxZoomDistance = originalZoom
-            originalZoom = nil
-        elseif settings.UnlockZoom then
-            originalZoom = originalZoom or LocalPlayer.CameraMaxZoomDistance
-            local maxZoom = settings.MaxZoom or 10000
-            if LocalPlayer.CameraMaxZoomDistance ~= maxZoom then LocalPlayer.CameraMaxZoomDistance = maxZoom end
         end
     end)
 
@@ -2331,7 +2304,7 @@ do
         return list
     end
     local hopBusy = false
-    -- a server with room: a random one, the one with the fewest players or the lowest ping (Server › Options › Hop method)
+    -- a server with room: a random one, the one with the fewest players or the lowest ping (Servers › Order)
     local function serverHop(mode)
         if not hub.Running or hopBusy then return end
         hopBusy = true
@@ -2342,8 +2315,8 @@ do
                 notify("Server hop", "No suitable server found", "server-off", "warning")
                 return
             end
-            local sorted = mode == "Low players" or mode == "Lowest ping"
-            if mode == "Low players" then
+            local sorted = mode == "Emptiest" or mode == "Lowest ping"
+            if mode == "Emptiest" then
                 table.sort(list, function(a, b)
                     return (a.playing or 0) < (b.playing or 0)
                 end)
@@ -4019,9 +3992,8 @@ do
         -- while Enabled is on; no key is bound until u pick one)
         local panic = { on = false, height = 50000000000 }
         local PanicCard = moveTab:Card({ Title = "Panic TP", Icon = "server-off", Side = "Left" })
-        PanicCard:Toggle({
-            Title = "Enabled",
-            Desc = "Da keys below work only while on",
+        -- (the keys below work only while it is on)
+        PanicCard:HeaderSwitch({
             Flag = "ab_on",
             Default = false,
             Callback = function(on)
@@ -4089,12 +4061,10 @@ do
             end,
         })
 
-        -- Camera: FOV, Zoom and FPS tabs on Player › General (built after the Misc card, further down)
+        -- Camera (FOV, FPS cap, 3D render) on Player › Main (built after the Misc card, further down)
         function pages.buildCamera(page)
-            local Cam = page:Card({ Title = "Camera", Icon = "switch-camera", Side = "Left" })
-            local camTabs = Cam:Tabs({ "FOV", "Zoom", "FPS" })
-            local Fov, Zoom, Fps = camTabs.FOV, camTabs.Zoom, camTabs.FPS
-            Fov:Slider({
+            local Cam = page:Card({ Title = "Camera", Icon = "switch-camera", Side = "Right" })
+            Cam:Slider({
                 Title = "FOV",
                 Flag = "mv_fov",
                 Min = 30,
@@ -4107,23 +4077,6 @@ do
                         moveCfg.Fov = v
                     end
                 end,
-            })
-            Zoom:Toggle({
-                Title = "Unlock zoom",
-                Desc = "Zoom out as far as u want",
-                Flag = "p_zoom",
-                Default = false,
-                Callback = set("UnlockZoom"),
-            })
-            Zoom:Slider({
-                Title = "Max zoom",
-                Flag = "p_zoommax",
-                Min = 128,
-                Max = 10000,
-                Default = 10000,
-                Suffix = " studs",
-                DependsOn = { Flag = "p_zoom", Mode = "Hide", Reason = "" },
-                Callback = set("MaxZoom"),
             })
             -- FPS cap through the executor's setfpscap (0 = no cap). "Default" is hands off: the cap that was there before
             -- the hub set one comes back (another unlocker's, or the Roblox menu's: UserGameSettings.FramerateCap, 60 where
@@ -4168,7 +4121,7 @@ do
             local function needCap(name)
                 notify(name, "Ur executor has no setfpscap", "triangle-alert", "warning")
             end
-            Fps:Dropdown({
+            Cam:Dropdown({
                 Title = "FPS cap",
                 Flag = "fx_fpscap",
                 Items = fpsItems,
@@ -4179,7 +4132,7 @@ do
                     applyFps()
                 end,
             })
-            Fps:Toggle({
+            Cam:Toggle({
                 Title = "Low FPS in background",
                 Desc = "15 FPS while Roblox isn't focused",
                 Flag = "fx_bgfps",
@@ -4219,7 +4172,7 @@ do
             -- Disable 3D render: RunService:Set3dRenderingEnabled(false); the world stops drawing, the game keeps running.
             -- The hub's backdrop (theme colour and texture) covers the blank screen under the menu
             local renderOff = false
-            Fps:Toggle({
+            Cam:Toggle({
                 Title = "Disable 3D render",
                 Desc = "Black screen, da game keeps running (AFK farm)",
                 Flag = "fx_no3d",
@@ -4254,7 +4207,7 @@ do
         })
 
         ----- Player: general -----
-        local Spec = playerPage:Card({ Title = "Spectate", Icon = "tv-classic", Side = "Right" })
+        local Spec = playerPage:Card({ Title = "Spectate", Icon = "tv-classic", Side = "Left" })
         local specList = Spec:PlayerList({ Title = "Player", Multi = false, Height = 120 })
         onSpectate = function(plr)
             if plr and plr ~= LocalPlayer then specList:Set({ plr.UserId }, true) end
@@ -4332,7 +4285,6 @@ do
                 row:Set(values[i])
             end
         end)
-        hub.PlayerLateCards = { Spec } -- moved below the Shindo cards
     end
 
     ----- Server -----
@@ -4371,20 +4323,20 @@ do
             )
             TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id, LocalPlayer)
         end,
-        OnHop = function()
-            serverHop(settings.HopMode)
+        OnHop = function(order)
+            serverHop(order or settings.HopMode)
         end,
+        -- sorts the list and picks where Hop goes
+        Order = { Flag = "s_hopmode", Default = "Random", Callback = set("HopMode") },
     })
+    if servers.Order then -- (profiles from before call it "Low players")
+        function servers.Order:_load(value)
+            self:Set(value == "Low players" and "Emptiest" or value)
+        end
+    end
     Server:FitHeight(SrvCard, servers.Frame, { Min = 110, Fallback = 220 })
 
     local Opt = Server:Card({ Title = "Options", Icon = "settings-2", Side = "Right" })
-    Opt:Segment({
-        Title = "Hop method",
-        Flag = "s_hopmode",
-        Items = { "Random", "Low players", "Lowest ping" },
-        Default = "Random",
-        Callback = set("HopMode"),
-    })
     Opt:ListItem({
         Title = "Staff alert",
         Desc = "Warns u when staff joins",
@@ -4618,7 +4570,7 @@ end
 ----- Farm -----
 do
     local Farm = Tabs.Farm
-    local QuestPage = Farm:Page("Quests")
+    local QuestPage = Farm:Page("Auto Farm")
     local DailyPage = Farm:Page("Daily", { Compact = true })
 
     local farm = {
@@ -7088,7 +7040,7 @@ end
 if Tabs.Spin then -- main menu only
     local Spin = Tabs.Spin
     local InfPage = Spin:Page("Inf Spin")
-    local RellPage = Spin:Page("Auto RELL")
+    local RellPage = Spin:Page("RELL")
 
     ----- Inf Spin -----
     local saveFile = "QustahShindo/infspin.json"
@@ -7790,14 +7742,18 @@ end
 
 ----- Player: Shindo -----
 do
-    local playerTab = playerPage -- Game · NPC kill aura · Scroll snipe, with Misc / Spectate below
+    local playerTab = playerPage -- Player › Main (Spectate and Camera are added elsewhere)
     local shindo = { NoCombat = false, Unbreak = false }
 
     local defenseCard = pages.Defense:Card({ Title = "Defense", Icon = "shield-half", Side = "Left" })
     local defenseTabs = defenseCard:Tabs({ "Block", "Misc" })
     local Game, Block = defenseTabs.Misc, defenseTabs.Block
     pages.DefenseBlock = Block
-    local PlayerCard = playerTab:Card({ Title = "Misc", Icon = "sliders-tune", Side = "Left" })
+    -- one card with three tabs (Skill speed and Mechanics are filled in further down), Camera under it
+    pages.PlayerTabs = playerTab
+        :Card({ Title = "Player", Icon = "sliders-tune", Side = "Right" })
+        :Tabs({ "Skill speed", "Mechanics", "Misc" })
+    local PlayerCard = pages.PlayerTabs.Misc
     Game:Toggle({
         Title = "Disable in combat",
         Desc = "Lets u tp / leave mid fight",
@@ -8479,12 +8435,6 @@ do
             end
         end
     end)
-    -- Misc and Spectate were created first; move them to the end so the Shindo cards appear on top
-    for i, card in ipairs(hub.PlayerLateCards or {}) do
-        pcall(function()
-            card.frame.LayoutOrder = 1000 + i
-        end)
-    end
 end
 
 ----- Teleport -----
@@ -9155,33 +9105,20 @@ do
         for code in pairs(Lists[key] or {}) do
             out[#out + 1] = labelFor(code, sourceOf(key, code))
         end
+        local function order(name) -- (numbers count as numbers: 2 comes before 10)
+            return (name:lower():gsub("%d+", function(d)
+                return ("%09d"):format(tonumber(d))
+            end))
+        end
         table.sort(out, function(a, b)
-            return a:lower() < b:lower()
+            return order(a) < order(b)
         end)
         return #out > 0 and out or emptyList
     end
 
-    local picks = {} -- element, bloodline, kenjutsu, style, cloth, limited: the chosen code name
-    local dropdowns = {}
-    local function pickSet(key)
-        return function(v)
-            picks[key] = (v ~= "-" and v ~= nil) and toCode(v) or nil
-        end
-    end
-    local function need(key, label)
-        local v = picks[key]
-        if not v then notify(label, "Pick one from the list first", "list", "warning") end
-        return v
-    end
     local function refreshLists(silent)
         buildLists()
-        for key, dd in pairs(dropdowns) do
-            local ok, err = pcall(function()
-                dd:SetItems(itemsOf(key), true)
-                pickSet(key)(dd:Get())
-            end)
-            if not ok then hubError("Loadout refresh", err) end
-        end
+        Lists.version = (Lists.version or 0) + 1 -- (the slot lists fill themselves again)
         if not silent then
             notify(
                 "Lists refreshed",
@@ -9231,519 +9168,280 @@ do
                 return workspace.RCGENKAI["item" .. i]
             end
         end,
-    }
-    local function kenjutsuNow()
-        return slotNow(function()
-            return statz().breathingstyle
-        end)
-    end
-    local function styleNow()
-        return slotNow(function()
-            return statz().fightingstyle
-        end)
-    end
-    -- A table refreshed only when one of its cells changed (a rebuild redraws every row). A row that changed shows
-    -- its slot in the accent colour for a few seconds, so a new value stands out.
-    local litUntil = {} -- [table] = { [row index] = os.clock() deadline }
-    local function rowLit(tbl)
-        return function(_, index)
-            local t = litUntil[tbl]
-            return t and t[index] and os.clock() < t[index] and "accent" or nil
-        end
-    end
-    local function liveTable(tbl, build)
-        local last, lastRows = "", nil
-        litUntil[tbl] = {}
-        return function()
-            local rows = build()
-            local parts = {}
-            for _, row in ipairs(rows) do
-                parts[#parts + 1] = table.concat(row, "\0")
+        kenjutsu = function()
+            return function()
+                return statz().breathingstyle
             end
-            local key = table.concat(parts, "\1")
-            if key == last then return end
-            if lastRows then
-                for i in ipairs(rows) do
-                    if not lastRows[i] or table.concat(lastRows[i], "\0") ~= parts[i] then
-                        litUntil[tbl][i] = os.clock() + 4
-                    end
-                end
-                -- (drawn again once the highlight is over)
-                task.delay(4.1, function()
-                    if hub.Running then
-                        pcall(function()
-                            tbl:SetItems(lastRows)
-                        end)
-                    end
-                end)
-            end
-            last, lastRows = key, rows
-            tbl:SetItems(rows)
-        end
-    end
-
-    ----- Loadout › Changer: one picker (type, thing, slot, hold Apply); what is in each slot on the right -----
-    local kinds = {
-        Element = { key = "element", flag = "ld_elem", slots = 4 },
-        Bloodline = { key = "bloodline", flag = "ld_bl", slots = 4 },
-        Kenjutsu = { key = "kenjutsu", flag = "ld_ken", slots = 1 },
-        Style = { key = "style", flag = "ld_fs", slots = 1 },
-    }
-    local kindOrder = { "Element", "Bloodline", "Kenjutsu", "Style" }
-    local kind, slot = "Element", 1
-    local refreshCurrent
-
-    local Pick = Loadout:Card({
-        Title = "Changer",
-        Icon = "arrow-left-right",
-        Desc = "Pick type nd thing, choose a slot, then Apply",
-    })
-    local typeDrops, slotSeg, applyGap, buyButton = {}, nil, nil, nil
-    -- only the chosen type's list; the slot row only for types with slots; Buy style only for Style
-    local function showKind(v)
-        kind = v
-        for name, dd in pairs(typeDrops) do
-            dd:SetVisible(name == v)
-        end
-        if slotSeg then slotSeg:SetVisible(kinds[v].slots > 1) end
-        if applyGap then applyGap:SetVisible(kinds[v].slots == 1) end
-        if buyButton then buyButton:SetVisible(v == "Style") end
-    end
-    Pick:Segment({
-        Title = "Type",
-        Items = kindOrder,
-        Default = kind,
-        Style = "Capsule",
-        Wide = true,
-        Callback = showKind,
-    })
-    Pick:Spacer(8) -- (a little room between the type row and the list)
-    for _, name in ipairs(kindOrder) do
-        local k = kinds[name]
-        local dd = Pick:Dropdown({
-            Title = name == "Style" and "Fighting style" or name,
-            Flag = k.flag,
-            Items = itemsOf(k.key),
-            Search = true,
-            Callback = pickSet(k.key),
-        })
-        typeDrops[name], dropdowns[k.key] = dd, dd
-    end
-    slotSeg = Pick:Segment({
-        Title = "Slot",
-        Items = { "1", "2", "3", "4" },
-        Default = "1",
-        Style = "Pills",
-        Callback = function(v)
-            slot = tonumber(v) or 1
         end,
-    })
-    -- (Kenjutsu and Style have no slot row: a little room keeps Apply off the list above it)
-    applyGap = Pick:Spacer(8)
-    local applyRow = Pick:Row({ Widths = { 2, 1 } })
-    applyRow:Button({
-        Title = "Apply",
-        Style = "Primary",
-        Callback = function()
-            local k = kinds[kind]
-            local v = need(k.key, kind)
-            if not v then return end
-            if kind == "Kenjutsu" then
-                setValue(function()
-                    return statz().breathingstyle
-                end, v, "Kenjutsu")
-            elseif kind == "Style" then
-                setValue(function()
-                    return statz().fightingstyle
-                end, v, "Animation")
+        style = function()
+            return function()
+                return statz().fightingstyle
+            end
+        end,
+    }
+    -- A list for every slot (Changer, RC Shop). A slot shows what is in it now; another choice in its list is only marked
+    -- (green edge) until Apply sets them all. A slot with a choice waiting keeps it when the game changes the slot.
+    -- instant: no Apply, a choice is set right away (one that can't be set goes back)
+    local function slotEditor(title, onApplied, instant)
+        local editor = { slots = {} } -- slots: { key, index, name, list, now, pick } (now, pick: names as shown)
+        local function changedSlots()
+            local out = {}
+            for _, slot in ipairs(editor.slots) do
+                if slot.pick and slot.pick ~= slot.now then out[#out + 1] = slot end
+            end
+            return out
+        end
+        local function paint()
+            for _, slot in ipairs(editor.slots) do
+                slot.list:SetMark(slot.pick and slot.pick ~= slot.now and "success" or nil)
+            end
+            local n, button = #changedSlots(), editor.button
+            if not button then return end
+            button:SetTitle(n == 0 and "Nothin changed" or ("Apply %d change%s"):format(n, n == 1 and "" or "s"))
+            if n == 0 then
+                button:Lock("")
             else
-                setValue(slotGetters[k.key](slot), v, kind .. " slot " .. slot)
+                button:Unlock()
             end
-            refreshCurrent()
-        end,
-    })
-    -- Buy style: the game's own unlock (selectmartialstyle), paid in RELL Coins; an owned style is just equipped
-    buyButton = applyRow:Button({
-        Title = "Buy style",
-        Style = "Ghost",
-        Hold = 1,
-        Callback = function()
-            local code = need("style", "Buy style")
-            if not code then return end
-            local aj = ReplicatedStorage:FindFirstChild("alljutsu")
-            local styles = aj and aj:FindFirstChild("FIGHTINGSTYLES")
-            local style = styles and styles:FindFirstChild(code)
-            local st = statz()
-            if not (style and st) then
-                notify("Buy style", "Style not found", "triangle-alert", "warning")
-                return
-            end
-            local name = labelFor(code, style)
-            local unlocked = st:FindFirstChild("unlocked")
-            if unlocked and unlocked:FindFirstChild(code) then
-                fire("selectmartialstyle", style)
-                notify("Buy style", name .. " is already urs, equipped it", "check")
-                return
-            end
-            -- (ur RC is not read, the hub doesn't know where the game keeps it: the game's answer tells instead, the
-            -- style in unlocked or its "Not Enough" note)
-            local price = style:FindFirstChild("spins") and tonumber(style.spins.Value)
-            local cost = price and (" for %d RC"):format(price) or ""
-            local oldNote = rellCoinOut()
-            fire("selectmartialstyle", style)
-            task.spawn(function()
-                for _ = 1, 15 do
-                    task.wait(0.2)
-                    local now = statz() and statz():FindFirstChild("unlocked")
-                    if now and now:FindFirstChild(code) then
-                        return notify("Buy style", "Bought " .. name .. cost, "check", "success")
-                    end
-                    if rellCoinOut() and not oldNote then break end
-                end
-                local why = rellCoinOut() and not oldNote and "Not enough RC" .. (price and (", needs %d"):format(price) or "")
-                notify("Buy style", why or (name .. " wasn't bought (RC or its scroll missin?)"), "triangle-alert", "warning")
-            end)
-        end,
-    })
-    showKind(kind)
-
-    local Now = Loadout:Card({ Title = "Current", Icon = "list", Side = "Right" })
-    Now:HeaderButton({
-        Title = "Refresh",
-        Hold = 1,
-        Callback = function()
-            refreshLists(false)
-            refreshCurrent()
-        end,
-    })
-    local nowTable
-    nowTable = Now:Table({
-        Height = 124,
-        Sortable = false,
-        Columns = { { Title = "Slot", Width = 0.16 }, "Element", "Bloodline" },
-        Items = {},
-        RowColor = function(row, index)
-            return rowLit(nowTable)(row, index)
-        end,
-    })
-    local nowMetrics = Now:Metrics({
-        Items = { { Title = "Kenjutsu", Value = kenjutsuNow() }, { Title = "Style", Value = styleNow() } },
-    })
-    local refreshSlotsTable = liveTable(nowTable, function()
-        local rows = {}
-        for i = 1, 4 do
-            rows[i] = { tostring(i), slotNow(slotGetters.element(i)), slotNow(slotGetters.bloodline(i)) }
         end
-        return rows
-    end)
-    function refreshCurrent()
-        refreshSlotsTable()
-        nowMetrics:Set("Kenjutsu", kenjutsuNow())
-        nowMetrics:Set("Style", styleNow())
+        -- the names a slot can hold; what is in it now is always one of them
+        local function slotItems(slot)
+            local items = itemsOf(slot.key)
+            if slot.now and not table.find(items, slot.now) then
+                items = table.clone(items)
+                table.insert(items, 1, slot.now)
+            end
+            return items
+        end
+        function editor.add(parent, key, index, name, listTitle, titleWidth)
+            local slot = { key = key, index = index, name = name }
+            slot.list = parent:Dropdown({
+                Title = listTitle,
+                Wide = true,
+                TitleWidth = titleWidth,
+                Items = itemsOf(key),
+                Search = true,
+                NoneText = "Empty",
+                Callback = function(v)
+                    slot.pick = (v ~= "-" and v ~= nil) and v or nil
+                    if instant then
+                        editor.apply()
+                    end
+                    paint()
+                end,
+            })
+            editor.slots[#editor.slots + 1] = slot
+            return slot
+        end
+        function editor.refresh()
+            for _, slot in ipairs(editor.slots) do
+                local now = slotNow(slotGetters[slot.key](slot.index))
+                now = now ~= "Empty" and now or nil
+                if now ~= slot.now or Lists.version ~= slot.version then
+                    local waiting = slot.pick and slot.pick ~= slot.now
+                    -- (a name can come late: the choice is kept by its code)
+                    local code = waiting and toCode(slot.pick)
+                    slot.now, slot.version = now, Lists.version
+                    local items = slotItems(slot)
+                    slot.pick = waiting and toLabel(code) or now
+                    slot.list:SetItems(items)
+                    slot.list:Set(slot.pick, true)
+                elseif slot.pick == nil and now then -- (the list was cleared)
+                    slot.pick = now
+                    slot.list:Set(now, true)
+                end
+            end
+            paint()
+        end
+        function editor.apply()
+            local changes, done = changedSlots(), {}
+            if #changes == 0 then return end
+            for _, slot in ipairs(changes) do
+                local ok = pcall(function()
+                    slotGetters[slot.key](slot.index)().Value = toCode(slot.pick)
+                end)
+                if ok then
+                    done[#done + 1] = slot.name .. ": " .. slot.pick
+                elseif instant then
+                    slot.pick = slot.now
+                    slot.list:Set(slot.now, true)
+                end
+            end
+            onApplied()
+            if #done == #changes then
+                notify(title, table.concat(done, ", "), "check")
+            else
+                local text = ("%d of %d set (%s)"):format(#done, #changes, placeName())
+                notify(title, text, "triangle-alert", "warning")
+            end
+        end
+        function editor.addApply(parent)
+            editor.button = parent:Button({ Title = "Nothin changed", Style = "Primary", Callback = editor.apply })
+        end
+        return editor
     end
-    refreshCurrent()
 
-    ----- Loadout › RC Shop: the same picker for the shop slots -----
+    ----- Loadout › Changer: a tab per type with a list for each slot, one Apply for all of them; what is on you, right -----
+    local refreshCurrent
+    do
+        local Pick = Loadout:Card({ Title = "Changer", Icon = "arrow-left-right" })
+        local editor = slotEditor("Changer", function()
+            refreshCurrent()
+        end)
+        local kindTabs = Pick:Tabs({ "Element", "Bloodline", "Kenjutsu", "Style" })
+        for i = 1, 4 do
+            editor.add(kindTabs.Element, "element", i, "Element " .. i, tostring(i))
+        end
+        for i = 1, 4 do
+            editor.add(kindTabs.Bloodline, "bloodline", i, "Bloodline " .. i, tostring(i))
+        end
+        editor.add(kindTabs.Kenjutsu, "kenjutsu", 1, "Kenjutsu", "Kenjutsu", 60)
+        local styleSlot = editor.add(kindTabs.Style, "style", 1, "Style", "Style", 60)
+        -- Buy style: the game's own unlock (selectmartialstyle), paid in RELL Coins; an owned style is just equipped
+        kindTabs.Style:Button({
+            Title = "Buy style",
+            Style = "Ghost",
+            Hold = 1,
+            Callback = function()
+                local code = styleSlot.pick and toCode(styleSlot.pick)
+                if not code then return notify("Buy style", "Pick one from the list first", "list", "warning") end
+                local aj = ReplicatedStorage:FindFirstChild("alljutsu")
+                local styles = aj and aj:FindFirstChild("FIGHTINGSTYLES")
+                local style = styles and styles:FindFirstChild(code)
+                local st = statz()
+                if not (style and st) then
+                    notify("Buy style", "Style not found", "triangle-alert", "warning")
+                    return
+                end
+                local name = labelFor(code, style)
+                local unlocked = st:FindFirstChild("unlocked")
+                if unlocked and unlocked:FindFirstChild(code) then
+                    fire("selectmartialstyle", style)
+                    notify("Buy style", name .. " is already urs, equipped it", "check")
+                    return
+                end
+                -- (ur RC is not read, the hub doesn't know where the game keeps it: the game's answer tells instead, the
+                -- style in unlocked or its "Not Enough" note)
+                local price = style:FindFirstChild("spins") and tonumber(style.spins.Value)
+                local cost = price and (" for %d RC"):format(price) or ""
+                local oldNote = rellCoinOut()
+                fire("selectmartialstyle", style)
+                task.spawn(function()
+                    for _ = 1, 15 do
+                        task.wait(0.2)
+                        local now = statz() and statz():FindFirstChild("unlocked")
+                        if now and now:FindFirstChild(code) then
+                            return notify("Buy style", "Bought " .. name .. cost, "check", "success")
+                        end
+                        if rellCoinOut() and not oldNote then break end
+                    end
+                    local why = rellCoinOut() and not oldNote and "Not enough RC" .. (price and (", needs %d"):format(price) or "")
+                    notify("Buy style", why or (name .. " wasn't bought (RC or its scroll missin?)"), "triangle-alert", "warning")
+                end)
+            end,
+        })
+        editor.addApply(Pick) -- (under the tabs: it counts the changes waiting in all of them)
+
+        local Now = Loadout:Card({ Title = "Current", Icon = "list", Side = "Right" })
+        Now:HeaderButton({
+            Title = "Refresh",
+            Hold = 1,
+            Callback = function()
+                refreshLists(false)
+                refreshCurrent()
+            end,
+        })
+        local nowTable = Now:Table({
+            Height = 168,
+            Sortable = false,
+            Columns = { { Title = "Slot", Width = 0.24 }, "Element · Bloodline" },
+            Items = {},
+        })
+        local drawn
+        function refreshCurrent()
+            editor.refresh()
+            local rows = {}
+            for i = 1, 4 do
+                local element, blood = slotNow(slotGetters.element(i)), slotNow(slotGetters.bloodline(i))
+                rows[i] = { "Slot " .. i, element .. " · " .. blood }
+            end
+            rows[5] = { "Kenjutsu", slotNow(slotGetters.kenjutsu()) }
+            rows[6] = { "Style", slotNow(slotGetters.style()) }
+            local key = {}
+            for i, row in ipairs(rows) do
+                key[i] = row[2]
+            end
+            key = table.concat(key, "\0")
+            if key == drawn then return end -- (drawn again only when something changed)
+            drawn = key
+            nowTable:SetItems(rows)
+        end
+        refreshCurrent()
+    end
+
+    ----- Loadout › RC Shop: a tab per kind (4 accessories, 3 limited) with a list for every slot, set as soon as it is picked; options right -----
     local Shop = Tabs.Loadout:Page("RC Shop", { Compact = true })
     if placeType == "menu" then Shop:SetHidden(true) end -- (menu: Loadout shows Changer and Movesets only)
-    local shopKinds = { Clothing = { key = "cloth", slots = 4 }, Limited = { key = "limited", slots = 3 } }
-    local shopKind, shopSlot = "Clothing", { Clothing = 1, Limited = 1 }
     local refreshShopNow
-    local ShopPick =
-        Shop:Card({ Title = "RC Shop", Icon = "store", Desc = "Pick type nd item, choose a slot, then Apply" })
-    local shopDrops, shopSlotSegs = {}, {}
-    ShopPick:Segment({
-        Title = "Type",
-        Items = { "Clothing", "Limited" },
-        Default = "Clothing",
-        Style = "Capsule",
-        Wide = true,
-        Callback = function(v)
-            shopKind = v
-            for name, dd in pairs(shopDrops) do
-                dd:SetVisible(name == v)
-            end
-            for name, seg in pairs(shopSlotSegs) do
-                seg:SetVisible(name == v)
-            end
-        end,
-    })
-    ShopPick:Spacer(8)
-    shopDrops.Clothing = ShopPick:Dropdown({
-        Title = "Clothing",
-        Flag = "rc_cloth",
-        Items = itemsOf("cloth"),
-        Search = true,
-        Callback = pickSet("cloth"),
-    })
-    shopDrops.Limited = ShopPick:Dropdown({
-        Title = "Limited bloodline",
-        Flag = "rc_rare",
-        Items = itemsOf("limited"),
-        Search = true,
-        Callback = pickSet("limited"),
-    })
-    dropdowns.cloth, dropdowns.limited = shopDrops.Clothing, shopDrops.Limited
-    for _, name in ipairs({ "Clothing", "Limited" }) do
-        local items = {}
-        for i = 1, shopKinds[name].slots do
-            items[i] = tostring(i)
-        end
-        shopSlotSegs[name] = ShopPick:Segment({
-            Title = "Slot",
-            Items = items,
-            Default = "1",
-            Style = "Pills",
-            Callback = function(v)
-                shopSlot[name] = tonumber(v) or 1
-            end,
-        })
-    end
-    shopDrops.Limited:SetVisible(false)
-    shopSlotSegs.Limited:SetVisible(false)
-    ShopPick:Button({
-        Title = "Apply",
-        Style = "Primary",
-        Callback = function()
-            local key, i = shopKinds[shopKind].key, shopSlot[shopKind]
-            local v = need(key, shopKind == "Clothing" and "Clothing" or "Limited bloodline")
-            if not v then return end
-            setValue(slotGetters[key](i), v, (shopKind == "Clothing" and "Clothing" or "Limited") .. " slot " .. i)
-            if shopKind == "Limited" then refreshRCNames() end
+    do
+        local editor = slotEditor("RC Shop", function()
+            refreshRCNames()
             refreshShopNow()
-        end,
-    })
-
-    local ShopCard = Shop:Card({ Title = "Shop", Icon = "cart", Side = "Right", Desc = "On ur screen only" })
-    ShopCard:HeaderButton({ Title = "Codes", Callback = showShopCodes })
-    ShopCard:HeaderButton({
-        Title = "Refresh",
-        Hold = 1,
-        Callback = function()
-            refreshLists(false)
-            refreshShopNow()
-        end,
-    })
-    ShopCard:Toggle({
-        Title = "Show RC Shop",
-        Desc = "Clothing list empty? Open it once nd refresh",
-        Callback = function(on)
-            setShopVisible(on)
-        end,
-    }) -- no Flag: the shop must not open by itself on startup
-    -- (one row per thing the shop shows: the 4 featured items, then the 3 limiteds)
-    local shopTable
-    shopTable = ShopCard:Table({
-        Height = 196,
-        Sortable = false,
-        Columns = { { Title = "Slot", Width = 0.32 }, "Item" },
-        Items = {},
-        RowColor = function(row, index)
-            return rowLit(shopTable)(row, index)
-        end,
-    })
-    refreshShopNow = liveTable(shopTable, function()
-        local rows = {}
+        end, true)
+        local ShopCard = Shop:Card({ Title = "RC Shop", Icon = "store" })
+        local kinds = ShopCard:Tabs({ "Accessories", "Limited" })
         for i = 1, 4 do
-            rows[#rows + 1] = { "Featured " .. i, slotNow(slotGetters.cloth(i)) }
+            editor.add(kinds.Accessories, "cloth", i, "Slot " .. i, tostring(i))
         end
         for i = 1, 3 do
-            rows[#rows + 1] = { "Limited " .. i, slotNow(slotGetters.limited(i)) }
+            editor.add(kinds.Limited, "limited", i, "Limited " .. i, tostring(i))
         end
-        return rows
-    end)
-    refreshShopNow()
-
-    ----- Loadout › Bag: what u own (statz.genkailevel) and putting it in a slot, as the game's Mastery menu does -----
-    -- Owned as the game decides it: in genkailevel, and for elements / bloodlines sold directly (a price0..4 tier with
-    -- ryo2 and robux) also the Bloodline Bag pass, a direct purchase (unlocked.directability_<code>) or a tier that is
-    -- not DirectPurchaseOnly. Equipping is the game's own "kgbag": (slot, code) for elements and bloodlines, with
-    -- slots 3 and 4 needing their pass (element3 / element4 or bulkelement, genkai3 / genkai4); (code, code[, true for
-    -- slot 2]) for kenjutsu. The game's buttons name slots 3 and 4 e3 / e4 / kg3 / kg4; 1 and 2 are taken to follow suit.
-    local BagPage = Tabs.Loadout:Page("Bag", { Compact = true })
-    if placeType == "menu" then BagPage:SetHidden(true) end
-    local priceTiers = { "price0", "price1", "price2", "price3", "price4" }
-    local function bagKind(code)
-        local aj = ReplicatedStorage:FindFirstChild("alljutsu")
-        local entry = aj and aj:FindFirstChild(code)
-        if entry and entry:FindFirstChild("ELEMENT") then return "Element", entry end
-        if entry and entry:FindFirstChild("KG") then return "Bloodline", entry end
-        local ken = aj and aj:FindFirstChild("ALLKENSTYLES")
-        ken = ken and ken:FindFirstChild(code)
-        if ken then return "Kenjutsu", ken end
-        return nil
-    end
-    local function priceTier(entry)
-        if not entry or not entry.Parent or entry.Parent.Name ~= "alljutsu" then return nil end
-        for _, name in ipairs(priceTiers) do
-            local tier = entry:FindFirstChild(name)
-            if tier and tier:FindFirstChild("ryo2") and tier:FindFirstChild("robux") then return tier end
-        end
-        return nil
-    end
-    local function passOf(name)
-        local g = LocalPlayer:FindFirstChild("gamepasses")
-        return g and g:FindFirstChild(name) ~= nil
-    end
-    local function inBag(code, entry)
-        local st = statz()
-        local levels = st and st:FindFirstChild("genkailevel")
-        if not (levels and levels:FindFirstChild(code)) then return false end
-        local tier = priceTier(entry)
-        if not tier then return true end
-        local u = st:FindFirstChild("unlocked")
-        return (u and u:FindFirstChild("directability_" .. code) ~= nil)
-            or passOf("genkaibag")
-            or tier:FindFirstChild("DirectPurchaseOnly") == nil
-    end
-    -- { Element = { codes }, Bloodline = {...}, Kenjutsu = {...} }, display names sorted
-    local function bagContents()
-        local out = { Element = {}, Bloodline = {}, Kenjutsu = {} }
-        local st = statz()
-        local levels = st and st:FindFirstChild("genkailevel")
-        for _, v in ipairs(levels and levels:GetChildren() or {}) do
-            local kind, entry = bagKind(v.Name)
-            if kind and inBag(v.Name, entry) then table.insert(out[kind], v.Name) end
-        end
-        for _, list in pairs(out) do
-            table.sort(list, function(a, b)
-                return toLabel(a):lower() < toLabel(b):lower()
-            end)
-        end
-        return out
-    end
-    local bagKinds = { "Element", "Bloodline", "Kenjutsu" }
-    local bagType = "Element"
-    local bagSlot = { Element = 1, Bloodline = 1, Kenjutsu = 1 }
-    local bagPicks, bagDrops, bagSlotSegs = {}, {}, {}
-    local BagPick = BagPage:Card({
-        Title = "Equip",
-        Icon = "backpack",
-        Desc = "Pick from ur bag, choose a slot, then Equip",
-    })
-    BagPick:Segment({
-        Title = "Type",
-        Items = bagKinds,
-        Default = bagType,
-        Style = "Capsule",
-        Wide = true,
-        Callback = function(v)
-            bagType = v
-            for name, dd in pairs(bagDrops) do
-                dd:SetVisible(name == v)
-            end
-            for name, seg in pairs(bagSlotSegs) do
-                seg:SetVisible(name == v)
-            end
-        end,
-    })
-    BagPick:Spacer(8)
-    for _, name in ipairs(bagKinds) do
-        bagDrops[name] = BagPick:Dropdown({
-            Title = name,
-            Items = emptyList,
-            Search = true,
-            Callback = function(v)
-                bagPicks[name] = (v ~= "-" and v ~= nil) and toCode(v) or nil
+        local options = Shop:Card({ Title = "Options", Icon = "settings-2", Side = "Right", Desc = "On ur screen only. Lists empty? Turn Show in game on once, den Refresh" })
+        options:Toggle({
+            Title = "Show in game",
+            Callback = function(on)
+                setShopVisible(on)
             end,
         })
-    end
-    for _, name in ipairs(bagKinds) do
-        bagSlotSegs[name] = BagPick:Segment({
-            Title = "Slot",
-            Items = name == "Kenjutsu" and { "1", "2" } or { "1", "2", "3", "4" },
-            Default = "1",
-            Style = "Pills",
-            Callback = function(v)
-                bagSlot[name] = tonumber(v) or 1
+        local buttons = options:Row({ Gap = 6 })
+        buttons:Button({ Title = "Codes", Callback = showShopCodes })
+        buttons:Button({
+            Title = "Refresh",
+            Hold = 1,
+            Callback = function()
+                refreshLists(false)
+                refreshShopNow()
             end,
         })
+        refreshShopNow = editor.refresh -- (it rolls over every 4 hours)
+        refreshShopNow()
     end
-    for _, name in ipairs(bagKinds) do
-        bagDrops[name]:SetVisible(name == bagType)
-        bagSlotSegs[name]:SetVisible(name == bagType)
-    end
-    BagPick:Button({
-        Title = "Equip",
-        Style = "Primary",
-        Callback = function()
-            local code, slot = bagPicks[bagType], bagSlot[bagType]
-            if not code then return notify("Bag", "Pick one from ur bag first", "list", "warning") end
-            if bagType == "Kenjutsu" then
-                if slot == 2 then
-                    local u = statz() and statz():FindFirstChild("unlocked")
-                    if not (u and u:FindFirstChild("kenjutsuslot2")) then
-                        return notify("Bag", "Kenjutsu slot 2 isn't unlocked", "lock", "warning")
-                    end
-                    fire("kgbag", code, code, true)
-                else
-                    fire("kgbag", code, code)
-                end
-            else
-                local element = bagType == "Element"
-                if slot >= 3 then
-                    local pass = (element and "element" or "genkai") .. slot
-                    if not (passOf(pass) or (element and passOf("bulkelement"))) then
-                        return notify("Bag", bagType .. " slot " .. slot .. " needs its gamepass", "lock", "warning")
-                    end
-                end
-                fire("kgbag", (element and "e" or "kg") .. slot, code)
-            end
-            notify("Bag", toLabel(code) .. " in " .. bagType .. " slot " .. slot, "check", "success")
-        end,
-    })
-
-    local BagList = BagPage:Card({ Title = "In ur bag", Icon = "list", Side = "Right" })
-    local bagTable = BagList:Table({
-        Height = 240,
-        Search = true,
-        Sortable = false,
-        Columns = { { Title = "Type", Width = 0.3 }, "Name" },
-        Items = {},
-        Empty = "Nothing in ur bag",
-    })
-    local lastBag
-    local function refreshBag()
-        local contents = bagContents()
-        -- (only when something changed: setting a dropdown's items closes it if it is open)
-        local key = table.concat(contents.Element, ",")
-            .. "|"
-            .. table.concat(contents.Bloodline, ",")
-            .. "|"
-            .. table.concat(contents.Kenjutsu, ",")
-        if key == lastBag then return end
-        lastBag = key
-        local rows = {}
-        for _, kind in ipairs(bagKinds) do
-            local items = {}
-            for i, code in ipairs(contents[kind]) do
-                items[i] = labelFor(code, select(2, bagKind(code)))
-                rows[#rows + 1] = { kind, items[i] }
-            end
-            bagDrops[kind]:SetItems(#items > 0 and items or emptyList, true)
-            local chosen = bagDrops[kind]:Get()
-            bagPicks[kind] = (chosen ~= "-" and chosen ~= nil) and toCode(chosen) or nil
-        end
-        bagTable:SetItems(rows)
-    end
-    refreshBag()
-    BagList:HeaderButton({
-        Title = "Refresh",
-        Callback = function()
-            lastBag = nil
-            refreshBag()
-        end,
-    })
-    loop("Bag", 5, whenVisible(BagList.frame, refreshBag)) -- (genkailevel grows as u get things)
 
     ----- Loadout › Movesets: anyone's moveset in this server (what is on their keys, their elements, bloodlines,
-    -- kenjutsu, style), now or in one of their saved movesets, and your own saves (the game's Movesets tab: 5 slots,
-    -- 2-5 need the Bloodline Bag; saveloadout / loadloadout)
+    -- kenjutsu, style), now or in one of their saved movesets, and your own saves (the game's Movesets tab: 5 slots):
+    -- they can be loaded here, saving stays in the game's own menu
     do
         local MovesetPage = Tabs.Loadout:Page("Movesets", { Compact = true })
         local keyOrder = { "r", "t", "y", "f", "g", "h", "c", "v", "b", "n", "z", "wep", "wep2", "wep3" }
         local keyTitles = { wep = "Weapon 1", wep2 = "Weapon 2", wep3 = "Weapon 3" }
-        local shown = { player = LocalPlayer, view = "Now" } -- whose moveset, and which: "Now" or a save "1".."5"
+        local shown = { player = LocalPlayer } -- whose movesets
+        -- a move's module by its code name (alljutsu is big: it is walked once, and again at most every 10 s for a new
+        -- one; now = true, when a button needs it, walks it at once)
+        local moveNames, moveIndex, indexedAt = {}, {}, -math.huge
+        local function findMove(code, now)
+            local saber = ReplicatedStorage:FindFirstChild("saber")
+            local powers = saber and saber:FindFirstChild("powers")
+            local found = powers and powers:FindFirstChild(code) or moveIndex[code]
+            if found and found.Parent then return found end
+            if not now and os.clock() - indexedAt < 10 then return nil end
+            indexedAt = os.clock()
+            table.clear(moveIndex)
+            local aj = ReplicatedStorage:FindFirstChild("alljutsu")
+            for _, d in ipairs(aj and aj:GetDescendants() or {}) do
+                if d:IsA("ModuleScript") and not moveIndex[d.Name] then moveIndex[d.Name] = d end
+            end
+            return moveIndex[code]
+        end
         local function moveLabel(code) -- the game's name: jutsu, kenjutsu or fighting style
             if type(code) ~= "string" or code == "" then return "Empty" end
             local aj = ReplicatedStorage:FindFirstChild("alljutsu")
@@ -9752,7 +9450,17 @@ do
                 local f = not found and aj and aj:FindFirstChild(folder)
                 found = found or (f and f:FindFirstChild(code))
             end
-            return labelFor(code, found)
+            if found then return labelFor(code, found) end
+            -- a jutsu sits inside its element / bloodline, a weapon in saber.powers. Their names stay out of the lists'
+            -- own name table: a rework has the same name as the jutsu it replaces
+            local name = moveNames[code]
+            if name == nil then
+                local move = findMove(code)
+                local real = move and (move:FindFirstChild("REALNAME") or move:FindFirstChild("realname"))
+                name = real and type(real.Value) == "string" and real.Value ~= "" and real.Value or false
+                if move then moveNames[code] = name end
+            end
+            return name or code
         end
         local function valueIn(folder, name)
             local v = folder and folder:FindFirstChild(name)
@@ -9790,28 +9498,7 @@ do
             end
             return out
         end
-        local function movesetNow()
-            return movesetOf(shown.player, shown.view)
-        end
         -- two movesets the same on these names (a name neither has is skipped; nothing in common: not the same)
-        local movesetNames = {
-            "element1",
-            "element2",
-            "element3",
-            "element4",
-            "kg1",
-            "kg2",
-            "kg3",
-            "kg4",
-            "breathingstyle",
-            "breathingstyle2",
-            "fightingstyle",
-            "throwable",
-            "throwable2",
-        }
-        for _, k in ipairs(keyOrder) do
-            table.insert(movesetNames, k)
-        end
         local function sameMoveset(a, b, names)
             if not (a and b) then return false end
             local compared = 0
@@ -9824,190 +9511,405 @@ do
             return compared > 0
         end
 
-        local PickCard =
-            MovesetPage:Card({ Title = "Pick player", Icon = "user-rounded", Desc = "Whose moveset to show" })
-        local status = PickCard:Label({ Text = "", Dot = "live", AutoHide = true })
-        PickCard:PlayerList({
-            Multi = false,
-            IncludeSelf = true,
-            Height = 150,
-            Callback = function(id)
-                shown.player = (id and Players:GetPlayerByUserId(id)) or LocalPlayer
-            end,
-        })
-        PickCard:Segment({
-            Title = "Moveset",
-            Items = { "Now", "1", "2", "3", "4", "5" },
-            Default = "Now",
-            Style = "Pills",
-            Callback = function(v)
-                shown.view = v
-            end,
-        })
-        -- your own saves: the game's Movesets tab
-        local saveButton = PickCard:Button({
-            Title = "Save my moveset here",
-            Callback = function()
-                local n = tonumber(shown.view)
-                if not n then return end
-                if
-                    n ~= 1
-                    and not (
-                        LocalPlayer:FindFirstChild("gamepasses") and LocalPlayer.gamepasses:FindFirstChild("genkaibag")
-                    )
-                then
-                    return notify("Movesets", "Slots 2-5 need da Bloodline Bag", "triangle-alert", "warning")
-                end
-                fire("saveloadout", n)
-                notify("Movesets", "Saved ur moveset to slot " .. n, "save")
-            end,
-        })
-        local loadButton = PickCard:Button({
-            Title = "Load this moveset",
-            Style = "Primary",
-            Hold = 1,
-            Callback = function()
-                local n = tonumber(shown.view)
-                if not n then return end
-                fire("loadloadout", n)
-                notify("Movesets", "Loaded slot " .. n, "download")
-            end,
-        })
-
         -- someone else's moves onto your keys: only the ones you have unlocked, on the keys the game lets you put a jutsu
         -- on, sent the way the game's own Equip does (equipjutsu, key, the jutsu's module)
         local copyKeys = { "r", "t", "y", "f", "g", "h", "v", "b", "n" }
-        local function findMove(code)
-            local saber = ReplicatedStorage:FindFirstChild("saber")
-            local powers = saber and saber:FindFirstChild("powers")
-            local found = powers and powers:FindFirstChild(code)
-            if found then return found end
+        -- Load: your own save (made in the game's Movesets tab) without opening its menu. The game's own "loadloadout" goes
+        -- first. The server refuses it for a while after the last switch (a note in LocalPlayer.noti: "... until you can
+        -- switch loadouts"); then the same save is put on piece by piece with the calls of the game's own Equip buttons:
+        --   kgbag (elements, bloodlines, kenjutsu), selectmartialstyle, equipkg / equipmode (C and Z), equipjutsu (keys),
+        --   equipweapon (weapon, throwables). Weapon 2 / 3 have no Equip of their own.
+        -- What the game says happened is what is told: every piece is checked in statz after it is sent.
+        local loader = { busy = false }
+        -- stylua: ignore
+        loader.order = {
+            "element1", "element2", "element3", "element4", "kg1", "kg2", "kg3", "kg4",
+            "breathingstyle", "breathingstyle2", "fightingstyle", "c", "z",
+            "r", "t", "y", "f", "g", "h", "v", "b", "n", "wep", "wep2", "wep3", "throwable", "throwable2",
+        }
+        loader.titles = {
+            breathingstyle = "Kenjutsu",
+            breathingstyle2 = "Kenjutsu 2",
+            fightingstyle = "Style",
+            throwable = "Throwable 1",
+            throwable2 = "Throwable 2",
+        }
+        for i = 1, 4 do
+            loader.titles["element" .. i], loader.titles["kg" .. i] = "Element " .. i, "Bloodline " .. i
+        end
+        -- the names where what you have now is not what the save holds (an empty place in the save is left alone: the
+        -- game has no call that empties one)
+        function loader.left(want)
+            local now, out = movesetOf(LocalPlayer, "Now"), {}
+            for _, name in ipairs(loader.order) do
+                local v = want[name]
+                if type(v) == "string" and v ~= "" and (now or {})[name] ~= v then out[#out + 1] = name end
+            end
+            return out, now or {}
+        end
+        -- sends one piece; nil when there is nothing to send. Second value: the call is a switch (sent again it takes the
+        -- thing off), so it is sent once only. Nothing you don't own is sent for C, Z, style and weapons: for some of them
+        -- the same call would buy it
+        function loader.send(name, code, now)
             local aj = ReplicatedStorage:FindFirstChild("alljutsu")
-            for _, d in ipairs(aj and aj:GetDescendants() or {}) do
-                if d.Name == code and d:IsA("ModuleScript") then return d end
+            local st = statz()
+            local unlocked = st and st:FindFirstChild("unlocked")
+            if not (aj and unlocked) then return nil end
+            local modes = aj:FindFirstChild("modes")
+            local kind, slot = name:match("^(%a+)(%d)$")
+            if kind == "element" or kind == "kg" then
+                fire("kgbag", (kind == "element" and "e" or "kg") .. slot, code)
+                return true
+            elseif name == "breathingstyle" then
+                fire("kgbag", code, code)
+                return true
+            elseif name == "breathingstyle2" then
+                if not unlocked:FindFirstChild("kenjutsuslot2") then return nil end
+                fire("kgbag", code, code, true)
+                return true
+            elseif name == "fightingstyle" then
+                local styles = aj:FindFirstChild("FIGHTINGSTYLES")
+                local style = styles and styles:FindFirstChild(code)
+                if code == "basic" then
+                    style = "basic"
+                elseif not (style and unlocked:FindFirstChild(code)) then
+                    return nil
+                end
+                fire("selectmartialstyle", style)
+                return true
+            elseif name == "c" then -- the bloodline on C: one of the four you wear
+                local main = st:FindFirstChild("main")
+                for i = 1, 4 do
+                    local worn = main and main:FindFirstChild("kg" .. i)
+                    local blood = worn and (worn.Value == code or worn.Value .. "mode" == code) and worn.Value
+                    local entry = blood and blood ~= "" and aj:FindFirstChild(blood)
+                    if entry then
+                        local mode = modes and modes:FindFirstChild(blood .. "mode")
+                        if entry:FindFirstChild("mode") or code ~= blood then
+                            if not (mode and unlocked:FindFirstChild(mode.Name)) then return nil end
+                            fire("equipmode", mode)
+                        else
+                            if not unlocked:FindFirstChild(blood) then return nil end
+                            fire("equipkg", worn)
+                        end
+                        return true, true
+                    end
+                end
+                return nil
+            elseif name == "z" then
+                if not (modes and unlocked:FindFirstChild(code)) then return nil end
+                local base = code:match("^(.+)REWORK$")
+                if modes:FindFirstChild(code) then
+                    fire("equipmode", modes[code], code)
+                elseif base and modes:FindFirstChild(base) then
+                    fire("equipmoderework", modes[base], base)
+                else
+                    return nil
+                end
+                return true, true
+            elseif name == "wep" or kind == "throwable" or name == "throwable" then
+                if now.throwable == code or now.throwable2 == code then return nil end -- (worn, in the other place)
+                local item = unlocked:FindFirstChild(code) and findMove(code, true)
+                if not item then return nil end
+                fire("equipweapon", item)
+                return true, true
+            elseif #name == 1 then
+                local move = findMove(code, true)
+                if not move then return nil end
+                fire("equipjutsu", name, move)
+                return true
             end
             return nil
         end
-        local current
-        local copyButton = PickCard:Button({
-            Title = "Copy these moves to me",
-            Style = "Primary",
-            Hold = 1,
-            Callback = function()
-                local st = statz()
-                local unlocked, myKeys = st and st:FindFirstChild("unlocked"), st and st:FindFirstChild("keys")
-                local from = current
-                if not (from and unlocked and myKeys) then return end
-                local copied, missing = 0, {}
-                for _, k in ipairs(copyKeys) do
-                    local code = from[k]
-                    if type(code) == "string" and code ~= "" and valueIn(myKeys, k) ~= code then
-                        local move = unlocked:FindFirstChild(code) and findMove(code)
-                        if move then
-                            fire("equipjutsu", k, move)
-                            copied += 1
-                            task.wait(0.25)
-                        else
-                            missing[#missing + 1] = moveLabel(code)
+        function loader.pieces(want)
+            local switched = {}
+            for _ = 1, 2 do -- (twice: a new bloodline or a move that sat on another key can empty a place already filled)
+                local todo = loader.left(want)
+                if #todo == 0 then break end
+                for _, name in ipairs(todo) do
+                    if not hub.Running then return end
+                    local _, now = loader.left(want)
+                    if now[name] ~= want[name] and not switched[name] then
+                        local sent, switch = loader.send(name, want[name], now)
+                        if switch then switched[name] = true end
+                        for _ = 1, sent and 10 or 0 do
+                            task.wait(0.1)
+                            now = movesetOf(LocalPlayer, "Now") or {}
+                            if now[name] == want[name] then break end
                         end
-                    end
-                end
-                notify(
-                    "Movesets",
-                    (
-                        copied == 0 and "Nothing to copy"
-                        or (copied .. " move" .. (copied == 1 and "" or "s") .. " copied")
-                    )
-                        .. (#missing > 0 and (" · u don't have " .. table.concat(missing, ", ")) or ""),
-                    "copy",
-                    #missing > 0 and "warning" or nil
-                )
-            end,
-        })
-
-        local MovesCard = MovesetPage:Card({ Title = "Moves", Icon = "hand-fist", Side = "Right" })
-        local movesTable
-        movesTable = MovesCard:Table({
-            Height = 250,
-            Sortable = false,
-            Columns = { { Title = "Key", Width = 0.3 }, "Move" },
-            Items = {},
-            RowColor = function(row, index)
-                return rowLit(movesTable)(row, index)
-            end,
-        })
-        local BuildCard = MovesetPage:Card({ Title = "Build", Icon = "toolbox" })
-        local buildTable
-        buildTable = BuildCard:Table({
-            Height = 124,
-            Sortable = false,
-            Columns = { { Title = "Slot", Width = 0.16 }, "Element", "Bloodline" },
-            Items = {},
-            RowColor = function(row, index)
-                return rowLit(buildTable)(row, index)
-            end,
-        })
-        local buildMetrics = BuildCard:Metrics({
-            Items = {
-                { Title = "Kenjutsu", Value = "-" },
-                { Title = "Kenjutsu 2", Value = "-" },
-                { Title = "Style", Value = "-" },
-            },
-        })
-        local throwInfo = BuildCard:Info({ Title = "Throwables", Value = "-" })
-
-        local refreshMoves = liveTable(movesTable, function()
-            local rows = {}
-            if current then
-                for _, k in ipairs(keyOrder) do
-                    local code = current[k]
-                    if not (k:find("^wep") and (code == nil or code == "")) then -- empty weapon keys are left out
-                        rows[#rows + 1] = { keyTitles[k] or k:upper(), moveLabel(code) }
+                        loader.draw()
                     end
                 end
             end
-            return rows
-        end)
-        local refreshBuild = liveTable(buildTable, function()
-            local rows = {}
-            if current then
-                for i = 1, 4 do
-                    rows[i] = { tostring(i), moveLabel(current["element" .. i]), moveLabel(current["kg" .. i]) }
-                end
-            end
-            return rows
-        end)
-        local function refreshMoveset()
-            local why
-            current, why = movesetNow()
-            local mine = shown.player == LocalPlayer
-            local slot = tonumber(shown.view) ~= nil
-            -- nothing to do when it is already the same: your save N as you are now (no Save / Load), or their moveset as
-            -- yours (the same save, or now: no Copy)
-            local sameAsMine
-            if mine then
-                sameAsMine = slot and sameMoveset(current, (movesetOf(LocalPlayer, "Now")), movesetNames)
-            else
-                sameAsMine = sameMoveset(current, (movesetOf(LocalPlayer, shown.view)), copyKeys)
-            end
-            saveButton:SetVisible(mine and slot and not sameAsMine)
-            loadButton:SetVisible(mine and slot and current ~= nil and not sameAsMine)
-            copyButton:SetVisible(not mine and current ~= nil and not sameAsMine)
-            local who = shown.player == LocalPlayer and "You" or (shown.player and shown.player.DisplayName or "?")
-            status:Set(
-                why and (who .. ": " .. why)
-                    or (who .. " · " .. (shown.view == "Now" and "now" or ("save " .. shown.view)))
-            )
-            status:SetDot(why and "warning" or "live")
-            refreshMoves()
-            refreshBuild()
-            buildMetrics:Set("Kenjutsu", current and moveLabel(current.breathingstyle) or "-")
-            buildMetrics:Set("Kenjutsu 2", current and moveLabel(current.breathingstyle2) or "-")
-            buildMetrics:Set("Style", current and moveLabel(current.fightingstyle) or "-")
-            throwInfo:Set(current and (moveLabel(current.throwable) .. ", " .. moveLabel(current.throwable2)) or "-")
         end
+        -- the game's "You have 00:38 left until you can switch loadouts": true for that note, and the time in it
+        function loader.readNote(note)
+            local text = note:IsA("StringValue") and note.Value or ""
+            if not text:lower():find("switch loadout", 1, true) then return false end
+            return true, text:match("%d+:%d+")
+        end
+        function loader.run(n)
+            local want = movesetOf(LocalPlayer, tostring(n))
+            if not want then return end
+            local before = #loader.left(want)
+            local refused, wait = false, nil
+            local notes = LocalPlayer:FindFirstChild("noti")
+            local link = notes
+                and notes.ChildAdded:Connect(function(note)
+                    local is, time = loader.readNote(note)
+                    if is then
+                        refused, wait = true, time
+                    end
+                end)
+            fire("loadloadout", n)
+            local left = before
+            for _ = 1, 30 do
+                task.wait(0.1)
+                left = #loader.left(want)
+                if refused or left == 0 then break end
+            end
+            if link then link:Disconnect() end
+            -- (some of it changed: the game took it, whatever is left it leaves out itself)
+            local taken = not refused and (left == 0 or left < before)
+            if not taken and hub.Running then
+                local why = refused and ("Loadouts r on cooldown" .. (wait and (" (" .. wait .. ")") or "")) or "Game didn't switch"
+                notify("Movesets", why .. ", puttin slot " .. n .. " on piece by piece", "clock")
+                loader.pieces(want)
+            end
+            local missing = {}
+            for _, name in ipairs(loader.left(want)) do
+                missing[#missing + 1] = loader.titles[name] or keyTitles[name] or name:upper()
+            end
+            if taken or #missing == 0 then
+                notify("Movesets", "Loaded slot " .. n, "download", "success")
+            elseif #missing >= before then
+                notify("Movesets", "Slot " .. n .. " didn't load, try again in a bit", "triangle-alert", "warning")
+            else
+                local text = "Loaded slot " .. n .. " without " .. table.concat(missing, ", ")
+                notify("Movesets", text, "triangle-alert", "warning")
+            end
+        end
+        function loader.press(n)
+            if loader.busy then return end
+            loader.busy = true
+            -- (the card counts along: how many of the things that differed are on you by now)
+            local want = movesetOf(LocalPlayer, tostring(n))
+            loader.loading = want and { view = tostring(n), total = #loader.left(want) } or nil
+            loader.draw()
+            local ok, err = pcall(loader.run, n)
+            loader.busy, loader.loading = false, nil
+            loader.draw()
+            if not ok then hubError("Movesets", err) end
+        end
+        local function copyMoves(from)
+            local st = statz()
+            local unlocked, myKeys = st and st:FindFirstChild("unlocked"), st and st:FindFirstChild("keys")
+            if not (from and unlocked and myKeys) then return end
+            local copied, missing = 0, {}
+            for _, k in ipairs(copyKeys) do
+                local code = from[k]
+                if type(code) == "string" and code ~= "" and valueIn(myKeys, k) ~= code then
+                    local move = unlocked:FindFirstChild(code) and findMove(code, true)
+                    if move then
+                        fire("equipjutsu", k, move)
+                        copied += 1
+                        task.wait(0.25)
+                    else
+                        missing[#missing + 1] = moveLabel(code)
+                    end
+                end
+            end
+            notify(
+                "Movesets",
+                (copied == 0 and "Nothing to copy" or (copied .. " move" .. (copied == 1 and "" or "s") .. " copied"))
+                    .. (#missing > 0 and (" · u don't have " .. table.concat(missing, ", ")) or ""),
+                "copy",
+                #missing > 0 and "warning" or nil
+            )
+        end
+
+        -- one card for each save, side by side (someone else: what they wear now comes first). Bright: what differs from
+        -- you, faded: the same (a card with nothing different is all bright, with a green line under its name). Load on
+        -- your own saves, Copy (the moves only) on someone else's
+        local refreshMoveset
+        local SavesCard = MovesetPage:Card({ Wide = true })
+        local playerPick = SavesCard:PlayerPick({
+            Profile = true,
+            Callback = function(id)
+                shown.player = Players:GetPlayerByUserId(id) or LocalPlayer
+                refreshMoveset()
+            end,
+        })
+        local views, viewItems = { "Now", "1", "2", "3", "4", "5" }, {}
+        for i, view in ipairs(views) do
+            viewItems[i] = { Key = view, Title = view == "Now" and "Now" or ("Save " .. view), Hidden = view == "Now" }
+        end
+        local setCards = SavesCard:SetCards({
+            Title = "Saves",
+            LineHeight = 17,
+            Columns = 3,
+            LineColumns = 2,
+            HeadButton = true,
+            LineTips = false,
+            Soft = true,
+            Fill = true,
+            Items = viewItems,
+            OnButton = function(view)
+                if shown.player == LocalPlayer then
+                    loader.press(tonumber(view))
+                else
+                    copyMoves((movesetOf(shown.player, view)))
+                end
+            end,
+        })
+        -- the lines of a card: tag and the names it holds
+        local cardLines = {}
+        for _, key in ipairs({ "r", "t", "y", "f", "g", "h", "c", "v", "b", "n", "z" }) do
+            cardLines[#cardLines + 1] = { tag = key:upper(), names = { key } }
+        end
+        -- the rest of a set stays off the card (it gets crowded): it shows with the mouse on the "different" note
+        local restLines = {
+            { tag = "1", names = { "element1", "kg1" } },
+            { tag = "2", names = { "element2", "kg2" } },
+            { tag = "3", names = { "element3", "kg3" } },
+            { tag = "4", names = { "element4", "kg4" } },
+            { tag = "Kenjutsu", names = { "breathingstyle", "breathingstyle2" } },
+            { tag = "Style", names = { "fightingstyle" } },
+            { tag = "Weapon", names = { "wep", "wep2", "wep3" } },
+            { tag = "Throwable", names = { "throwable", "throwable2" } },
+        }
+        -- "Cement Style: Solid Wall" -> Solid Wall, "Acid Style" -> Acid (the whole name shows on hover)
+        local function shortName(name)
+            return name:match("^[^:]+:%s*(.+)$") or name:match("^(.+) Style$") or name
+        end
+        local function hasAny(set, names)
+            for _, name in ipairs(names) do
+                if set and (set[name] or "") ~= "" then return true end
+            end
+            return false
+        end
+        local function linesOf(set, sets, left)
+            local differs, out = {}, {}
+            for _, name in ipairs(left) do
+                differs[name] = true
+            end
+            for _, line in ipairs(cardLines) do
+                if line == "-" then
+                    out[#out + 1] = "-"
+                else
+                    -- (only what one of the cards has, then on all of them: Load stays in view without scrolling)
+                    local wanted = false
+                    for _, other in pairs(sets) do
+                        wanted = wanted or hasAny(other, line.names)
+                    end
+                    if wanted then
+                        local short, long, new = {}, {}, false
+                        for _, name in ipairs(line.names) do
+                            local code = set[name] or ""
+                            if code ~= "" then
+                                local full = moveLabel(code)
+                                short[#short + 1], long[#long + 1] = shortName(full), full
+                            end
+                            new = new or differs[name] == true
+                        end
+                        local text = #short > 0 and table.concat(short, " · ") or "empty"
+                        out[#out + 1] = {
+                            line.tag,
+                            text,
+                            Color = new and "heading" or nil,
+                            Dim = #short == 0 or (not new and #left > 0),
+                            Tip = table.concat(long, " · "),
+                        }
+                    end
+                end
+            end
+            return out
+        end
+        local function restOf(set, left)
+            local out = {}
+            for _, line in ipairs(restLines) do
+                local names, new = {}, false
+                for _, name in ipairs(line.names) do
+                    if (set[name] or "") ~= "" then names[#names + 1] = shortName(moveLabel(set[name])) end
+                    new = new or table.find(left, name) ~= nil
+                end
+                if #names > 0 then
+                    out[#out + 1] = line.tag .. ": " .. table.concat(names, " · ") .. (new and " (different)" or "")
+                end
+            end
+            return table.concat(out, "\n")
+        end
+        local drawnCards = {} -- (a card is drawn again only when something on it changed)
+        function refreshMoveset()
+            local plr = shown.player
+            local self_ = plr == LocalPlayer
+            local mine = movesetOf(LocalPlayer, "Now") or {}
+            local gone = not (plr and plr.Parent)
+            if gone then
+                playerPick:SetNote("Left the server", "warning")
+            else
+                playerPick:SetNote("")
+            end
+            local sets, reasons = {}, {}
+            for _, view in ipairs(views) do
+                if not (self_ and view == "Now") then
+                    sets[view], reasons[view] = movesetOf(plr, view)
+                end
+            end
+            for _, view in ipairs(views) do
+                local set, why = sets[view], reasons[view]
+                local item = { Hidden = self_ and view == "Now", Lines = false, Button = false, Mark = false }
+                item.Progress, item.Faded, item.Foot = false, false, false
+                if set then
+                    local left = loader.left(set)
+                    item.Lines, item.HeadTip = linesOf(set, sets, left), restOf(set, left)
+                    -- (the number is the keys on the card only; what else differs is in the tip)
+                    local keys = 0
+                    for _, name in ipairs(left) do
+                        keys += #name == 1 and 1 or 0
+                    end
+                    item.Note = keys > 0 and (keys .. " different") or "build different"
+                    if #left == 0 then
+                        item.Note = self_ and "" or "same as urs"
+                    end
+                    item.Color = #left == 0 and "success" or "muted"
+                    item.Mark = #left == 0
+                    local bloods = {}
+                    for i = 1, 4 do
+                        local code = set["kg" .. i] or ""
+                        if code ~= "" then bloods[#bloods + 1] = moveLabel(code) end
+                    end
+                    item.Foot = #bloods > 0 and table.concat(bloods, " · ") or false
+                    local loading = self_ and loader.loading
+                    if loading and loading.view == view then
+                        local done = math.max(0, loading.total - #left)
+                        item.Note, item.Color = ("Loading %d / %d"):format(done, loading.total), "muted"
+                        item.Progress = math.max(0.02, done / math.max(1, loading.total))
+                        item.Mark = false
+                    elseif self_ then
+                        item.Button, item.Faded = #left > 0 and "Load" or false, loading and true or false
+                    else
+                        item.Button = not sameMoveset(set, mine, copyKeys) and "Copy" or false
+                    end
+                elseif why then
+                    item.Empty = why:find("empty") and "empty" or "not shared"
+                end
+                local parts = { tostring(item.Hidden), tostring(item.Note), tostring(item.Button) }
+                parts[#parts + 1] = tostring(item.Empty) .. tostring(item.HeadTip)
+                parts[#parts + 1] = tostring(item.Foot) .. tostring(item.Progress) .. tostring(item.Faded)
+                for _, line in ipairs(item.Lines or {}) do
+                    parts[#parts + 1] = line == "-" and "-" or (line[1] .. line.Tip .. tostring(line.Dim))
+                end
+                local key = table.concat(parts, "\0")
+                if drawnCards[view] ~= key then
+                    drawnCards[view] = key
+                    setCards:SetItem(view, item)
+                end
+            end
+        end
+        loader.draw = refreshMoveset
         refreshMoveset()
-        cardLoop("Movesets", MovesCard, 1, refreshMoveset)
+        cardLoop("Movesets", SavesCard, 1, refreshMoveset)
     end
 
     -- (the game changes slots too, e.g. a spin or the 4-hour shop rolling over: read them again now and then)
@@ -10025,7 +9927,7 @@ do
     end) -- if the menu loads late, read the lists once more
 end
 
------ Mechanics (Player) · Skill speed · Low HP reset · Graphics / FPS drop fixes (Visuals) · Outfit (Player › Colors) -----
+----- Mechanics (Player › Main) · Skill speed · Low HP reset · Graphics / FPS drop fixes (Visuals) · Outfit (Player › Appearance) -----
 do
     local function disconnectList(list)
         for _, c in ipairs(list) do
@@ -10253,7 +10155,7 @@ do
         end
     end)
 
-    local mechCard = mechPage:Card({ Title = "Mechanics", Icon = "wrench" })
+    local mechCard = pages.PlayerTabs.Mechanics
     for _, item in ipairs({
         { "Anti freefall", "No skydiving state", "mc_freefall", "AntiFreeFall" },
         { "Anti mode fly", "No mode flight", "mc_modefly", "AntiModeFly" },
@@ -10666,8 +10568,7 @@ do
             skillModule = nil
         end
     end
-    local skillCard =
-        mechPage:Card({ Title = "Skill speed", Icon = "zap", Side = "Right", Desc = "How fast these skills fly" })
+    local skillCard = pages.PlayerTabs["Skill speed"]
     for _, s in ipairs(skillCfg) do
         skillCard:Toggle({
             Title = s.title,
@@ -11451,7 +11352,7 @@ do
             tab:Toggle(extra)
         end
     end
-    pages.buildCamera(playerPage) -- Camera (FOV, unlock zoom, FPS cap) on Player › General, under Misc
+    pages.buildCamera(playerPage) -- Camera (FOV, FPS cap, 3D render) on Player › Main, under the Player card
 
     ----- Outfit -----
     -- Cloak and accessory slots through the same remote as the colours: startevent:FireServer(slot, "<prefix><number>").
