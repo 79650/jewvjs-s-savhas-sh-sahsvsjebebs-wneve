@@ -9179,31 +9179,10 @@ do
             end
         end,
     }
-    -- A list for every slot (Changer, RC Shop). A slot shows what is in it now; another choice in its list is only marked
-    -- (green edge) until Apply sets them all. A slot with a choice waiting keeps it when the game changes the slot.
-    -- instant: no Apply, a choice is set right away (one that can't be set goes back)
-    local function slotEditor(title, onApplied, instant)
+    -- A list for every slot (Changer, RC Shop). A slot shows what is in it now; a choice in its list is set right away
+    -- (one that can't be set goes back)
+    local function slotEditor(title, onApplied)
         local editor = { slots = {} } -- slots: { key, index, name, list, now, pick } (now, pick: names as shown)
-        local function changedSlots()
-            local out = {}
-            for _, slot in ipairs(editor.slots) do
-                if slot.pick and slot.pick ~= slot.now then out[#out + 1] = slot end
-            end
-            return out
-        end
-        local function paint()
-            for _, slot in ipairs(editor.slots) do
-                slot.list:SetMark(slot.pick and slot.pick ~= slot.now and "success" or nil)
-            end
-            local n, button = #changedSlots(), editor.button
-            if not button then return end
-            button:SetTitle(n == 0 and "Nothin changed" or ("Apply %d change%s"):format(n, n == 1 and "" or "s"))
-            if n == 0 then
-                button:Lock("")
-            else
-                button:Unlock()
-            end
-        end
         -- the names a slot can hold; what is in it now is always one of them
         local function slotItems(slot)
             local items = itemsOf(slot.key)
@@ -9224,10 +9203,7 @@ do
                 NoneText = "Empty",
                 Callback = function(v)
                     slot.pick = (v ~= "-" and v ~= nil) and v or nil
-                    if instant then
-                        editor.apply()
-                    end
-                    paint()
+                    if slot.pick and slot.pick ~= slot.now then editor.apply(slot) end
                 end,
             })
             editor.slots[#editor.slots + 1] = slot
@@ -9238,50 +9214,33 @@ do
                 local now = slotNow(slotGetters[slot.key](slot.index))
                 now = now ~= "Empty" and now or nil
                 if now ~= slot.now or Lists.version ~= slot.version then
-                    local waiting = slot.pick and slot.pick ~= slot.now
-                    -- (a name can come late: the choice is kept by its code)
-                    local code = waiting and toCode(slot.pick)
-                    slot.now, slot.version = now, Lists.version
-                    local items = slotItems(slot)
-                    slot.pick = waiting and toLabel(code) or now
-                    slot.list:SetItems(items)
-                    slot.list:Set(slot.pick, true)
+                    slot.now, slot.version, slot.pick = now, Lists.version, now
+                    slot.list:SetItems(slotItems(slot))
+                    slot.list:Set(now, true)
                 elseif slot.pick == nil and now then -- (the list was cleared)
                     slot.pick = now
                     slot.list:Set(now, true)
                 end
             end
-            paint()
         end
-        function editor.apply()
-            local changes, done = changedSlots(), {}
-            if #changes == 0 then return end
-            for _, slot in ipairs(changes) do
-                local ok = pcall(function()
-                    slotGetters[slot.key](slot.index)().Value = toCode(slot.pick)
-                end)
-                if ok then
-                    done[#done + 1] = slot.name .. ": " .. slot.pick
-                elseif instant then
-                    slot.pick = slot.now
-                    slot.list:Set(slot.now, true)
-                end
+        function editor.apply(slot)
+            local pick = slot.pick
+            local ok = pcall(function()
+                slotGetters[slot.key](slot.index)().Value = toCode(pick)
+            end)
+            if not ok then
+                slot.pick = slot.now
+                slot.list:Set(slot.now, true)
+                notify(title, ("%s not set (%s)"):format(slot.name, placeName()), "triangle-alert", "warning")
+                return
             end
             onApplied()
-            if #done == #changes then
-                notify(title, table.concat(done, ", "), "check")
-            else
-                local text = ("%d of %d set (%s)"):format(#done, #changes, placeName())
-                notify(title, text, "triangle-alert", "warning")
-            end
-        end
-        function editor.addApply(parent)
-            editor.button = parent:Button({ Title = "Nothin changed", Style = "Primary", Callback = editor.apply })
+            notify(title, slot.name .. ": " .. pick, "check")
         end
         return editor
     end
 
-    ----- Loadout › Changer: a tab per type with a list for each slot, one Apply for all of them; what is on you, right -----
+    ----- Loadout › Changer: a tab per type with a list for each slot, set as soon as it is picked; what is on you, right -----
     local refreshCurrent
     do
         local Pick = Loadout:Card({ Title = "Changer", Icon = "arrow-left-right" })
@@ -9340,7 +9299,6 @@ do
                 end)
             end,
         })
-        editor.addApply(Pick) -- (under the tabs: it counts the changes waiting in all of them)
 
         local Now = Loadout:Card({ Title = "Current", Icon = "list", Side = "Right" })
         Now:HeaderButton({
@@ -9387,7 +9345,7 @@ do
         local editor = slotEditor("RC Shop", function()
             refreshRCNames()
             refreshShopNow()
-        end, true)
+        end)
         local ShopCard = Shop:Card({ Title = "RC Shop", Icon = "store" })
         local kinds = ShopCard:Tabs({ "Accessories", "Limited" })
         for i = 1, 4 do
